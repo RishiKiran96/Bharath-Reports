@@ -35,3 +35,10 @@ The main brand colours are CSS variables at the top of `app/globals.css`, so the
 ```bash
 npm run build
 ```
+
+## License
+
+This project is licensed under the **Business Source License 1.1** (BUSL-1.1) — see the [LICENSE](LICENSE) file for details.
+
+The "Bharath Reports" name, logos, and brand assets are reserved by Sri Balaji Health Group / Rishi Kiran.
+
