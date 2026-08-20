@@ -1,0 +1,41 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Canonical OpenNext for Cloudflare layout — keep `main` and `assets`
+	// in sync with the build output (see https://opennext.js.org/cloudflare/get-started).
+	"name": "bharath-reports",
+	"main": ".open-next/worker.js",
+	"compatibility_date": "2026-05-22",
+	"compatibility_flags": [
+		// Enable Node.js APIs (required by OpenNext):
+		// https://developers.cloudflare.com/workers/configuration/compatibility-flags/#nodejs-compatibility-flag
+		"nodejs_compat",
+		// Allow fetching public URLs from the Worker:
+		// https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public
+		"global_fetch_strictly_public"
+	],
+	// First deployment target: https://bharath-reports.<subdomain>.workers.dev
+	"workers_dev": true,
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	// Self-reference used by the OpenNext runtime (warmer/skew protection).
+	// The service name must match `name` above.
+	"services": [
+		{
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "bharath-reports"
+		}
+	]
+
+	// DELIBERATELY ABSENT — health-record caching rules:
+	// - No `r2_buckets`/NEXT_INC_CACHE_R2_BUCKET: the incremental cache is
+	//   intentionally disabled. Medical data must never be cached. If static
+	//   page caching is ever wanted for non-medical pages, re-evaluate then.
+	// - No `images` binding yet: the app does not use `next/image`. Add it
+	//   (see https://opennext.js.org/cloudflare/howtos/image) when that changes.
+	// - No account_id / routes / custom domains here on purpose: account IDs and
+	//   the production domain (app.bharathreports.com) are configured later via
+	//   `wrangler.jsonc` environments or `wrangler deploy --env`, never with
+	//   secrets committed to git.
+}

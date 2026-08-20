@@ -303,6 +303,12 @@ Paperless/Papra, AI interpretation, US lab parsers, treatment planning.
 
 - **What exists:** a responsive one-page **landing-page prototype** (Next.js) with the plum–mauve brand,
   a health-card preview, family sections, mobile nav, and a visual OTP login dialog (no backend).
+- **Runtime (CF1, 2026-08-20):** production runtime converted from the experimental vinext/OpenAI-Sites
+  scaffold to **Cloudflare Workers via `@opennextjs/cloudflare` 1.20.2** — `wrangler.jsonc` (worker
+  `bharath-reports`, workers.dev enabled, compat date 2026-05-22), `open-next.config.ts` (no R2 cache on
+  purpose), `/api/health` with `Cache-Control: no-store`, central security headers in `next.config.ts`,
+  Next pinned 16.2.12. Deploy is `npm run deploy:cf` after `npx wrangler login` (manual). The VPS/nginx
+  path (`scripts/deploy.sh`, `coming-soon/`) is legacy/rollback-only. See README for caching + secret rules.
 - **Key files:**
   - `app/page.tsx` — page content, sections, login dialog
   - `app/globals.css` — brand colours/typography (plum palette)

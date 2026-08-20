@@ -1,0 +1,4 @@
+# Local wrangler preview/dev environment (Wrangler loads this automatically).
+# Copy to `.dev.vars` and adjust — `.dev.vars` itself is gitignored and may
+# hold secrets, so nothing here ever ships to git.
+NEXTJS_ENV=development

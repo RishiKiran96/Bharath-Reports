@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
+# ⚠️ LEGACY — VPS deployment path. KEPT ONLY FOR ROLLBACK.
+#
+# The production runtime moved to Cloudflare Workers (OpenNext):
+#   npm run build:cf && npm run deploy:cf   # ← new production pipeline
+# This script's remote steps reference the removed vinext/sites build chain
+# (`npm run install:ci`, the old `npm run build`), so running it on commits
+# after the CF1 runtime conversion will FAIL at the remote install/build
+# steps — that is expected and intentional, not a silent breakage.
+# To deploy to the VPS again, roll the VPS repo back first:
+#   git -C /opt/bharathreports/current checkout deploy-20260820-135354
+# ---------------------------------------------------------------------------
 # deploy.sh — one-command deploy of the Bharath Reports site to the VPS.
 #
 # What it does:
@@ -21,6 +32,8 @@
 #     checkout <previous-commit>   (as root, with the deploy key set for git)
 #   then re-run the install + build + restart steps (or just redeploy a tag:
 #   git checkout deploy-<timestamp> && npm run install:ci && npm run build)
+# NOTE: `install:ci` / `build` existed only in the pre-CF1 (vinext) pipeline;
+# on CF1+ commits use the tag form `git checkout deploy-<timestamp>` only.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 

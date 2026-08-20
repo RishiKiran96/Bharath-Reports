@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# ⚠️ LEGACY (VPS static-site era): watches the VPS/nginx deployment.
+# The CF1 runtime (Cloudflare Workers) has its own Cloudflare-side uptime
+# story; keep this script only while the VPS/coming-soon path is live.
 # ---------------------------------------------------------------------------
 # monitor-install.sh — easy uptime monitoring for bharathreports.com.
 #

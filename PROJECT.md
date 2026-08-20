@@ -20,10 +20,10 @@ delivery, account creation or health-record storage yet.)
 
 | Path | What it is |
 |------|-----------|
-| `README.md` | Landing page README (run instructions: `npm install && npm run dev`) |
-| `app/` | Next.js app — `page.tsx` (content), `globals.css` (brand styling) |
+| `README.md` | Landing page README (build/preview/deploy via Cloudflare Workers + OpenNext) |
+| `app/` | Next.js app — `page.tsx` (content), `globals.css` (brand styling), `api/health` (worker health endpoint) |
 | `public/` | Logos (`bharath-reports-logo.png`, `bharath-reports-mark.png`) + favicons |
-| `db/`, `worker/`, `build/`, `scripts/`, `tests/`, `examples/` | Supporting code & config |
+| `scripts/`, `tests/` | Deploy helpers (legacy VPS) and runtime tests |
 | `bharath-reports-landing.zip` | Original project archive (kept intact) |
 | `screenshots/` | Design reference screenshot (`BharathReports.png`) |
 | `original-copies/` | Loose duplicate copies rescued from Downloads |
