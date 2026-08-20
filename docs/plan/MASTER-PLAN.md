@@ -20,10 +20,10 @@ The binding decision is `docs/architecture/ADR-002-vercel-supabase.md`. It super
 ```text
 Wix authoritative DNS
    ├── bharathreports.com + www ──► existing VPS static landing
-   └── app.bharathreports.com ────► Vercel CDN + Next.js Functions (bom1 Mumbai)
-                                             │ publishable key + user JWT
-                                             ▼
-                                    Supabase Data API / reviewed RPCs
+   └── app.bharathreports.com ────► Vercel CDN
+                                             │ public pages + static/CSR app shell only
+                                             │ NO medical payloads
+User browser ── publishable key + user JWT ──► Supabase Data API / reviewed RPCs
                                              │ auth.uid()-based RLS
                                              ▼
                                     Supabase Pro Mumbai (ap-south-1)
@@ -32,13 +32,15 @@ Wix authoritative DNS
 ```
 
 - Use native standard Next.js on Vercel, not vinext, OpenNext, Workers, or Pages.
-- Pin server Functions to Vercel `bom1`; the documented new-project default `iad1` is unacceptable beside a Mumbai database.
+- Vercel may render public content and sanitized health checks, but the authenticated application is a client-rendered shell. Medical records never pass through Vercel SSR, Server Components, middleware, Server Actions, route handlers, logs, or analytics.
+- Browser-to-Supabase requests use the publishable key and user JWT. RLS is the security boundary; client route hiding is not authorization.
+- Pin any non-medical Vercel Functions to `bom1`; the documented new-project default is `iad1`.
 - Supabase Auth owns OTP and sessions; custom OTP/session tables are not built.
-- RLS is the primary tenant boundary and ships in the first migration.
-- Runtime uses Supabase clients/Data API; direct Postgres from Vercel is deferred unless measurement requires it.
+- RLS ships in the first migration. Privileged medical operations remain in narrowly scoped Supabase-side functions/RPCs.
 - Person and user remain distinct: dependents may exist without login identities.
-- Authenticated HTML, RSC, Server Actions, APIs, exports, and medical data are `private, no-store`; no medical data enters browser storage, CDN caches, URLs, analytics, Vercel logs, ntfy, or GitHub.
-- The Supabase service-role key does not exist in browser code or Vercel configuration. Privileged operations remain Supabase-side and narrowly scoped.
+- Authenticated app-shell responses are `private, no-store`; no medical data enters browser persistent storage, CDN caches, URLs, analytics, Vercel logs, ntfy, or GitHub.
+- The Supabase service-role key does not exist in browser code or Vercel configuration.
+- The no-medical-data Vercel boundary follows the current Vercel DPA prohibition on sensitive/special-category Customer Data and must be contractually reviewed before real data.
 
 ## 3. V1 scope (frozen)
 
@@ -65,6 +67,7 @@ Images/PDFs, OCR, AI, ABHA, doctor accounts, public share links, payments, diagn
 - Two unrelated users/families prove cross-tenant SELECT/INSERT/UPDATE/DELETE denial for every table, child table, and RPC.
 - Production and preview environments never share Supabase projects, users, secrets, or data.
 - Untrusted preview builds receive no production environment values.
+- Automated architecture tests and code review reject medical Supabase queries in Vercel server code (`"use server"`, route handlers, middleware, SSR/server components).
 - Fixed/dev OTP is impossible in production.
 - OTP has CAPTCHA, rate limits, invite allowlisting, and provider spend controls.
 - Export, deletion, phone change, and adult authorization require recent re-authentication.
@@ -83,9 +86,9 @@ Marketing/lead consent stays in a separate non-exposed `outreach` schema. Phone 
 
 | Environment | Frontend | Backend | Data rule |
 |---|---|---|---|
-| Local | `next dev` | separate dev project | synthetic only |
-| Preview | protected Vercel preview | same synthetic-only dev project or dedicated staging | never production data/secrets |
-| Production infrastructure | generated URL then `app.bharathreports.com` | Pro Mumbai production | synthetic until Gate B |
+| Local | `next dev` client shell | separate dev project | synthetic only |
+| Preview | protected Vercel static/CSR preview | same synthetic-only dev project or dedicated staging | never production data/secrets |
+| Production infrastructure | generated URL then `app.bharathreports.com` | Pro Mumbai production | synthetic until Gate B; no medical data through Vercel |
 | Apex | static coming-soon on VPS | none | collects nothing |
 
 Production deploys originate from protected `main`. Vercel project access is restricted to the one private GitHub repository. Environment values are scoped explicitly to Development, Preview, or Production.
@@ -123,7 +126,7 @@ The completed Cloudflare runtime commit `8f8313e` on `agent/cf-runtime` is audit
 
 ### Wave 2 — auth and onboarding
 
-- Supabase SSR cookie clients and route protection.
+- Browser Supabase client/session handling and client-side route UX; RLS remains authorization. No medical SSR or Vercel auth middleware.
 - Invite allowlist, supported CAPTCHA, Auth limits, and fixed-OTP dual kill.
 - MSG91 Send SMS Hook and carrier test when DLT is approved.
 - Consent/language/self-profile onboarding with reviewed privileged bootstrap.
@@ -150,7 +153,7 @@ Follow `docs/production/FOUNDER-CHECKLIST.md`:
 
 Current documented base: Vercel Pro US$20/month + Supabase Pro about US$25/month, before taxes, FX, SMS, and overages. Budget roughly US$45 base (approximately ₹4,000+) and verify the actual checkout total. Hobby is not the production fallback because its official terms restrict it to non-commercial personal use.
 
-Vercel functions are explicitly set to Mumbai `bom1`, close to Supabase `ap-south-1`; public assets still use the global CDN. Avoid N+1/sequential queries and measure p50/p95 over real Indian mobile networks.
+The browser connects directly to Supabase Mumbai for health data; Vercel serves the global static app shell and any sanitized functions are pinned to `bom1`. Avoid N+1/sequential Data API calls and measure p50/p95 over real Indian mobile networks.
 
 ## 10. Definition of done
 

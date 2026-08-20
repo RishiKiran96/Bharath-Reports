@@ -69,6 +69,7 @@ After the standard Next.js runtime is reviewed, committed, and pushed:
 - [ ] Verify Function region is **Mumbai (`bom1`)**. The repository will also enforce this in `vercel.json`; do not accept the default `iad1` for server functions.
 - [ ] Do not add production Supabase values manually until the orchestrator supplies the exact variable names and environment scoping.
 - [ ] Keep previews protected and synthetic-only.
+- [ ] Leave Vercel Web Analytics/Speed Insights and request-body logging disabled unless a later privacy review approves a PII-free configuration.
 - [ ] Deploy the generated `*.vercel.app` URL first; do not attach `app.bharathreports.com` yet.
 
 The orchestrator will smoke-test home, `/api/health`, security/no-store headers, logs, region, and rollback.
@@ -94,6 +95,8 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
 These are public client identifiers; authorization still depends on Auth + RLS. Under the accepted architecture, **do not create `SUPABASE_SERVICE_ROLE_KEY` in Vercel**. Database passwords, MSG91 credentials, DLT identifiers/secrets, and privileged Supabase secrets stay in Supabase/provider secret management.
 
+Vercel's current DPA prohibits sensitive/special-category Customer Data. The authenticated Vercel deployment is therefore a static/client-rendered shell: medical data goes directly between the browser and Supabase. Do not enable any Vercel feature that captures request bodies or medical values, and do not add medical SSR, Server Actions, or Vercel API routes without explicit written vendor approval plus legal/security review.
+
 Preview variables point only to `bharath-reports-dev`; production variables point only to `bharath-reports-production`.
 
 ## 7. DLT + MSG91 — start now (longest dependency)
@@ -110,5 +113,5 @@ Infrastructure can launch with synthetic data while this runs. Real health data 
 ## Production means three different states
 
 1. **Infrastructure:** Vercel + Supabase live, synthetic data only.
-2. **Invited pilot:** real data only after RLS/family denial tests, OTP/DLT, consent, no-cache/log, restore, and kill-switch gates pass.
+2. **Invited pilot:** real data only after RLS/family denial tests, OTP/DLT, the Vercel sensitive-data boundary/vendor review, consent, no-cache/log, restore, and kill-switch gates pass.
 3. **Public:** only after pilot evidence and independent security/legal review.

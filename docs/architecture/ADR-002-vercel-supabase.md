@@ -23,18 +23,22 @@ Wix does allow ordinary records such as A and CNAME. Vercel can attach an extern
 - The `app` DNS record is added in Wix only after Vercel displays the required value. It must never be guessed from an example.
 - Cloudflare authoritative DNS, Workers, and Workers Paid are deferred. No nameserver change is attempted now.
 
-### Runtime and region
+### Runtime, region, and sensitive-data boundary
 
 - Use standard Next.js App Router supported natively by Vercel; remove vinext/OpenAI Sites and do not use OpenNext/Wrangler.
-- Pin Vercel Functions to **Mumbai (`bom1`, corresponding to `ap-south-1`)**, because Vercel's documented default for new projects is `iad1` in the United States and the Supabase database is in Mumbai.
-- Public content can use Vercel's CDN. Authenticated HTML, RSC payloads, Server Actions, APIs, exports, and any health data are `private, no-store` and excluded from caches/analytics payloads.
+- Vercel serves public pages and a **static/client-rendered authenticated app shell**. Public content may use static generation or SSR, but Vercel Functions, Server Components, Server Actions, middleware, and route handlers must not receive or fetch medical payloads.
+- The browser talks directly to Supabase for authentication and health data using the publishable/anon key plus the user's JWT. Client route hiding is UX only; RLS is the security boundary.
+- Pin any sanitized, non-medical Vercel Functions to **Mumbai (`bom1`, corresponding to `ap-south-1`)**, because Vercel's documented default for new projects is `iad1` in the United States.
+- Authenticated app-shell responses are `private, no-store`; medical data is excluded entirely from Vercel caches, logs, analytics, request URLs, and function payloads.
+
+This boundary is required because Vercel's current DPA Schedule 1 section 6 states that customers are prohibited from including sensitive data or special categories of data in Customer Data. Medical records are therefore treated as prohibited from Vercel's processing plane unless Vercel gives explicit written contractual approval and counsel confirms it. Vercel Pro and a Mumbai Function region do not waive this restriction.
 
 ### Backend and authorization
 
 - **Supabase Pro Mumbai/South Asia** provides PostgreSQL, Auth, RLS, Data API, managed backups, and narrowly scoped server-side functions/RPCs.
 - Supabase phone Auth replaces custom OTP/session tables.
-- Browser and ordinary server requests use the Supabase publishable/anon key plus the user's JWT. PostgreSQL RLS using `auth.uid()` is the tenant boundary.
-- The Supabase `service_role` key is not placed in browser code or Vercel environment variables under this architecture. Privileged operations live behind reviewed Supabase-side functions/RPCs.
+- Browser-to-Supabase requests use the Supabase publishable/anon key plus the user's JWT. PostgreSQL RLS using `auth.uid()` is the tenant boundary.
+- The Supabase `service_role` key is not placed in browser code or any Vercel environment. Privileged medical operations live behind reviewed Supabase-side functions/RPCs.
 - Production SMS uses a Supabase Send SMS Hook and MSG91 only after DLT approval and carrier testing.
 
 ### Environments and delivery
@@ -57,7 +61,7 @@ Vercel's official Hobby documentation restricts Hobby to personal, non-commercia
 A deployment is not permission to collect health data. Stages remain:
 
 1. Vercel + Supabase production infrastructure with synthetic data.
-2. Invite-only real-data pilot after OTP/DLT, RLS isolation, adult/child authorization, no-cache/log, consent, restore, and incident gates.
+2. Invite-only real-data pilot after OTP/DLT, RLS isolation, adult/child authorization, the Vercel sensitive-data boundary and contract review, no-cache/log, consent, restore, and incident gates.
 3. Public launch after pilot evidence and independent security/legal review.
 
 ## Consequences
@@ -66,14 +70,15 @@ A deployment is not permission to collect health data. Stages remain:
 
 - Immediate custom subdomain without nameserver or registrar changes.
 - Native Next.js builds, previews, HTTPS, and rollback.
-- Vercel `bom1` and Supabase `ap-south-1` minimize server-to-database latency.
+- Direct browser-to-Supabase access avoids routing medical data through another server; `bom1` keeps any sanitized Vercel functions in India.
 - Apex landing and app deployment fail independently.
 
 ### Trade-offs and risks
 
 - Higher base cost than Workers Paid.
 - Preview deployments and GitHub integration add supply-chain and environment-isolation risk.
-- Vercel CDN/functions/logs are additional processors; a Mumbai function and database do not guarantee that every support/logging path is India-only.
+- Vercel's DPA restriction means the no-medical-data boundary is contractual as well as technical; accidental SSR, Server Action, API, logging, or analytics capture is a launch blocker.
+- Vercel remains a processor for account/request metadata and deployment data; a Mumbai function and database do not guarantee that every support/logging path is India-only.
 - Vercel production and database migrations have separate rollback systems; app rollback must remain schema-compatible.
 - Wix remains an operational dependency until a later registrar transfer.
 

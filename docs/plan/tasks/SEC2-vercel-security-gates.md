@@ -24,4 +24,8 @@ Required corrections and additions:
 9. Explicitly note Vercel/Supabase/vendor processing means a Mumbai function+DB is not a blanket India-residency guarantee; require DPA/privacy review.
 10. Keep documents practical and concise. Commit the revisions as a new conventional commit on `agent/security-gates-vercel` (do not rewrite SEC1 history).
 
+## Verified contract finding
+
+Vercel DPA Schedule 1 section 6 currently says customers are prohibited from including sensitive data or special categories of data in Customer Data. Treat medical records as prohibited from the Vercel processing plane absent explicit written contractual approval. Canonical mitigation: public/static Next pages plus a client-rendered authenticated shell on Vercel; browser talks directly to Supabase under RLS; privileged medical operations are Supabase-side; no medical SSR, Server Actions, Vercel API payloads, logs, or analytics. Add a binary architecture test/gate and require counsel/vendor confirmation before real data. Vercel Pro and `bom1` do not waive the restriction.
+
 At end report commit hash, top no-go gates, material changes, and unresolved architecture/legal risks.

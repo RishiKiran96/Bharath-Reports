@@ -6,7 +6,7 @@
 > **Owner/founder:** Rishi Kiran (resident doctor), Vijayawada, Andhra Pradesh, India
 > **This document synthesises 9 ChatGPT/Codex working sessions.** Full raw transcripts are in `output/chatgpt-shares/`.
 >
-> **Hosting update (2026-08-20):** [`docs/architecture/ADR-002-vercel-supabase.md`](docs/architecture/ADR-002-vercel-supabase.md) supersedes older Cloudflare Pages/Workers and VPS-app plans. Canonical now: Wix DNS, Vercel Next.js (`bom1`) at `app.bharathreports.com`, Supabase Pro Mumbai, VPS static apex only.
+> **Hosting update (2026-08-20):** [`docs/architecture/ADR-002-vercel-supabase.md`](docs/architecture/ADR-002-vercel-supabase.md) supersedes older Cloudflare Pages/Workers and VPS-app plans. Canonical now: Wix DNS, Vercel public/static + client-rendered Next.js shell at `app.bharathreports.com`, direct browser-to-Supabase Pro Mumbai for health data, VPS static apex only. Vercel must not process medical payloads under the current DPA boundary.
 
 ---
 
@@ -149,7 +149,7 @@ on-device OCR is a strong differentiator (image never reaches the server).
 | Trademark | File word mark **BHARATH REPORTS**, Class 42, ₹4,500, individual, "proposed to be used" | Secures early date cheaply; postpone only due to cost |
 | Company | Don't incorporate yet | Pilot first; incorporate parent entity before real public data |
 | Backend | Supabase (Mumbai `ap-south-1`), PostgreSQL + RLS + Auth | Indian data residency, DB-level access control |
-| Frontend/hosting | Next.js + TypeScript + PWA on Vercel Pro (`bom1`) | Works with Wix-managed DNS through an `app` CNAME; native SSR/previews; colocated with Supabase Mumbai |
+| Frontend/hosting | Next.js + TypeScript + PWA shell on Vercel Pro | Works with Wix-managed `app` DNS; public rendering/previews, but authenticated health data is client-to-Supabase only under the Vercel DPA boundary |
 | SMS | MSG91 (alt: Exotel) via DLT, custom Supabase SMS hook | India-focused, DLT guidance, API |
 | Adopt OSS? | Use **MediKeep** as design/data-model reference; build a smaller app | Full MediKeep backend is too big for a text-first product |
 | Positioning | Record-keeping only, never diagnosis/treatment | Avoids CDSCO medical-device classification |
@@ -201,7 +201,7 @@ on-device OCR is a strong differentiator (image never reaches the server).
 | Backend | Supabase hosted in Mumbai (`ap-south-1`) — PostgreSQL, Auth, RLS, Edge Functions, audit tables |
 | Plan | Supabase **Pro** for real health data (US$25/mo: automated daily 7-day backups); free plan has no backups and pauses |
 | Auth | Public pilot: mobile OTP; internal: email magic link; recovery via verified email; custom SMS hook |
-| Hosting | Vercel Pro, Functions pinned to Mumbai `bom1`; Wix remains authoritative DNS; private GitHub repo; `app.bharathreports.com` only after generated-URL tests |
+| Hosting | Vercel Pro static/CSR app shell; sanitized Functions pinned to Mumbai `bom1`; Wix DNS; private GitHub; no medical data in Vercel functions/logs/analytics |
 | Email | Zoho Mail Free for human mail (`hello@`, `support@`, `privacy@`, `admin@`); separate transactional service (Amazon SES/Resend/Postmark) for system mail |
 | SMS | MSG91 (alt: Exotel), rates ~₹0.25/SMS at low volume |
 | Source control | Private GitHub |

@@ -27,4 +27,8 @@ Convert the current experimental vinext/OpenAI Sites scaffold to the smallest pr
 10. Run clean `npm ci`, build, lint, typecheck, and tests with explicit bounds. Do not claim pass unless it passed. Avoid unrelated copy/design changes.
 11. Commit intended changes on `agent/vercel-runtime` with a conventional commit. No logs, env values, node_modules, `.vercel`, task prompt, or generated build output in git.
 
+## Verified Vercel sensitive-data boundary
+
+Vercel's current DPA Schedule 1 says customers are prohibited from including sensitive/special-category data in Customer Data. Therefore Vercel hosts public/static pages and a client-rendered authenticated app shell only. Medical payloads must travel browser-to-Supabase directly under RLS; privileged medical operations live Supabase-side. Do not create medical Vercel API routes, Server Actions, or SSR data fetches. `/api/health` is sanitized only. Keep `bom1` for non-medical functions. Document this boundary without offering legal assurances.
+
 At end report commit hash, changed/deleted files, exact commands/results, unresolved issues, and integration notes. Concise.
