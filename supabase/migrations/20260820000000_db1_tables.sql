@@ -20,6 +20,11 @@ begin
 end
 $$;
 
+-- PostgreSQL requires the current migration role to be a member of a no-login
+-- role before transferring function ownership to it. This temporary bootstrap
+-- membership is revoked in baseline 5/5 after every ownership transfer.
+grant app_backend to postgres;
+
 create schema if not exists audit;
 create schema if not exists private;
 create schema if not exists outreach;

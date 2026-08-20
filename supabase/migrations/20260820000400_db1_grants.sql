@@ -27,6 +27,9 @@ grant usage on schema auth to app_backend;
 -- app_backend temporarily needed CREATE only to accept function ownership in
 -- earlier baseline files. It remains no-login and now has no schema DDL grant.
 revoke create on schema public, audit, private from app_backend;
+-- Ownership transfers are complete; remove the migration role's temporary
+-- membership in the no-login code-owner role.
+revoke app_backend from postgres;
 
 -- ---------------------------------------------------------------------------
 -- Tables: revoke broad defaults, then grant exact paths
