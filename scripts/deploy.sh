@@ -104,9 +104,24 @@ touch "${DEPLOY_LOCK}"
 
 echo "==> [remote] pulling latest main (deploy key)"
 export GIT_SSH_COMMAND="ssh -i ${DEPLOY_KEY} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-PRE_REV="$(git -c safe.directory=${REMOTE_DIR} -C ${REMOTE_DIR} rev-parse HEAD)"
-git -c safe.directory=${REMOTE_DIR} -C ${REMOTE_DIR} pull --ff-only origin main
-NEW_REV="$(git -c safe.directory=${REMOTE_DIR} -C ${REMOTE_DIR} rev-parse HEAD)"
+G() { git -c safe.directory=${REMOTE_DIR} -C ${REMOTE_DIR} "$@"; }
+PRE_REV="$(G rev-parse HEAD)"
+G fetch origin
+if ! G merge --ff-only origin/main; then
+  # The server may hold local changes; if they are ONLY file-mode changes
+  # (e.g. a manual chmod +x, which the repo itself also tracks), it is safe
+  # to drop them and retry. Real content edits abort the deploy instead.
+  if G diff --numstat | grep -qvE '^-[[:space:]]+-[[:space:]]+'; then
+    echo "ERROR: the VPS working tree has local content changes:" >&2
+    G status --porcelain=v1 | sed 's/^/  /' >&2
+    rm -f "${DEPLOY_LOCK}"
+    echo "Handle them manually, then re-run. (If they are only chmod +x changes, run: git -C ${REMOTE_DIR} checkout -- .)" >&2
+    exit 1
+  fi
+  G checkout -- .
+  G merge --ff-only origin/main
+fi
+NEW_REV="$(G rev-parse HEAD)"
 echo "  ${PRE_REV:0:7} -> ${NEW_REV:0:7}"
 
 # If we skip the dependency install, make sure package files did not change.
