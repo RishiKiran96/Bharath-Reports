@@ -1,0 +1,86 @@
+/* Hallmark · genre: editorial · macrostructure: Marquee Hero · theme: custom (Bharath plum-mauve) · tone: soft
+ * H1 knobs: size=xxl, alignment=left-bias, underlay=none · nav: N9 edge-aligned minimal · footer: Ft2 inline single line
+ * enrichment: none (typography only) · pre-emit critique: P5 H5 E4 S5 R5 V5
+ * Portable token export — runtime copy lives in app/globals.css :root. Keep both in sync.
+ */
+:root {
+  /* Colour — Bharath Reports brand, plum-mauve, converted to OKLCH */
+  --color-paper:      oklch(97.5% 0.007 340);
+  --color-paper-2:    oklch(94.5% 0.010 340);
+  --color-paper-3:    oklch(90%   0.013 340);
+  --color-rule:       oklch(82%   0.014 340);
+  --color-rule-2:     oklch(66%   0.018 345);
+  --color-muted:      oklch(48%   0.018 345);
+  --color-neutral:    oklch(40%   0.022 350);
+  --color-ink-2:      oklch(30%   0.026 350);
+  --color-ink:        oklch(21%   0.032 20);
+  --color-ink-hover:  oklch(28%   0.030 20);
+  --color-accent:     oklch(57%   0.085 25);
+  --color-accent-ink: oklch(97.5% 0.007 340);
+  --color-focus:      oklch(57%   0.085 25);
+
+  /* Type — serif display + humanist sans body */
+  --font-display: "Georgia", "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --font-body:    "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+
+  --text-xs:   0.6875rem;
+  --text-sm:   0.8125rem;
+  --text-base: 1rem;
+  --text-md:   1.25rem;
+  --text-lg:   1.5rem;
+  --text-xl:   1.875rem;
+  --text-2xl:  2.25rem;
+  --text-3xl:  2.75rem;
+  --text-display:   clamp(2.75rem, 9vw + 0.5rem, 6.5rem);
+  --text-display-s: clamp(2rem, 6vw + 0.5rem, 4rem);
+
+  --lh-tight:   1.02;
+  --lh-snug:    1.18;
+  --lh-normal:  1.5;
+  --lh-relaxed: 1.65;
+
+  --tracking-display: -0.02em;
+  --tracking-tight:   -0.01em;
+  --tracking-label:    0.12em;
+
+  /* Space — 4pt scale */
+  --space-3xs: 0.125rem;
+  --space-2xs: 0.25rem;
+  --space-xs:  0.5rem;
+  --space-sm:  0.75rem;
+  --space-md:  1rem;
+  --space-lg:  1.5rem;
+  --space-xl:  2.5rem;
+  --space-2xl: 4rem;
+  --space-3xl: 6rem;
+  --space-4xl: 9rem;
+  --space-5xl: 13rem;
+
+  --section-gap: 6rem;
+  --page-max:    76rem;
+  --page-gutter: clamp(1.25rem, 4vw, 3rem);
+  --measure:     62ch;
+
+  /* Shape — soft brand rounding */
+  --radius-card:  16px;
+  --radius-pill:  999px;
+  --radius-input: 12px;
+  --rule-hair: 0.5px;
+  --rule-fine: 1px;
+  --shadow-card: 0 1px 2px oklch(21% 0.032 20 / 0.06);
+
+  /* Motion */
+  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in:     cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro:  120ms;
+  --dur-short:  220ms;
+  --dur-long:   420ms;
+
+  /* Z — six named levels */
+  --z-base:        1;
+  --z-raised:      10;
+  --z-sticky:      200;
+  --z-sticky-nav:  300;
+  --z-modal:       400;
+}
