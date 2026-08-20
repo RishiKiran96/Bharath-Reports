@@ -16,11 +16,12 @@ begin
   insert into auth.users
     (instance_id, id, aud, role, phone, phone_confirmed_at,
      raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
-  select i.id, v_user_id, 'authenticated', 'authenticated', p_phone, now(),
-         jsonb_build_object('provider', 'phone', 'providers', array['phone']),
-         '{}'::jsonb, now(), now()
-  from auth.instances as i
-  limit 1;
+  values (
+    '00000000-0000-0000-0000-000000000000', v_user_id,
+    'authenticated', 'authenticated', p_phone, now(),
+    jsonb_build_object('provider', 'phone', 'providers', array['phone']),
+    '{}'::jsonb, now(), now()
+  );
   return v_user_id;
 end
 $$;

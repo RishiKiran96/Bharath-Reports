@@ -108,7 +108,9 @@ grant select on public.audit_events to authenticated;
 grant select, insert, delete on public.profiles to app_backend;
 grant select, insert, update, delete on public.families to app_backend;
 grant select, insert, update, delete on public.family_memberships to app_backend;
-grant select, insert, delete on public.family_invitations to app_backend;
+-- UPDATE is required by SELECT ... FOR UPDATE in accept/revoke RPCs; direct
+-- update remains guarded and no client role receives it.
+grant select, insert, update, delete on public.family_invitations to app_backend;
 grant select, insert, update, delete on public.person_authorizations to app_backend;
 grant select, update, delete on public.persons to app_backend;
 grant select, update on public.reports to app_backend;

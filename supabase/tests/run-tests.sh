@@ -32,7 +32,12 @@ else
 fi
 
 echo ">> Starting local Supabase containers..."
-"${supabase_cmd[@]}" start
+# Newer CLI versions print local demo keys on stdout; suppress them even though
+# they are non-production defaults so test logs never normalize key exposure.
+"${supabase_cmd[@]}" start >/dev/null
+# Give dependent local services a brief settle window before the destructive
+# reset; this avoids a known startup/reset race on Docker Desktop.
+sleep 3
 
 echo ">> Resetting local database (migrations + synthetic seed only)..."
 "${supabase_cmd[@]}" db reset --local
