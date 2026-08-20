@@ -148,6 +148,7 @@ sleep 2
 systemctl is-active --quiet "${SERVICE}" || { echo "ERROR: ${SERVICE} failed to start (see journalctl -u ${SERVICE})" >&2; exit 1; }
 
 echo "${NEW_REV}" > /opt/bharathreports/DEPLOYED_REV
+echo "${PRE_REV}" > /opt/bharathreports/DEPLOYED_PREV
 rm -f "${DEPLOY_LOCK}"
 echo "==> [remote] deploy-to-disk done, service active"
 REMOTE
@@ -174,8 +175,9 @@ git push origin "${TAG}"
 echo "  tagged ${TAG}"
 
 DEPLOYED_REV="$(ssh "${REMOTE_HOST}" 'cat /opt/bharathreports/DEPLOYED_REV' 2>/dev/null || true)"
+PREV_REV="$(ssh "${REMOTE_HOST}" 'cat /opt/bharathreports/DEPLOYED_PREV' 2>/dev/null || true)"
 printf '\n\033[1;32mDeploy complete ✓\033[0m\n'
 echo "  site:      ${SITE_URL}"
 echo "  deployed:  ${DEPLOYED_REV:0:7}"
-echo "  previous:  ${LOCAL_REV:0:7} was already live before this deploy (roll back with: git -C ${REMOTE_DIR} checkout ${LOCAL_REV:0:7})"
+echo "  previous:  ${PREV_REV:0:7} (roll back with: git -C ${REMOTE_DIR} checkout ${PREV_REV:0:7} && npm run install:ci && npm run build)"
 echo "  tag:       ${TAG}"
