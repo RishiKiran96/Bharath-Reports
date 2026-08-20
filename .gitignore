@@ -43,6 +43,8 @@ next-env.d.ts
 /work/
 
 # agent-local state & exports (decided 2026-08-20)
+/.agents/
+/design-lab/
 tsconfig.tsbuildinfo
 *.zip
 output/

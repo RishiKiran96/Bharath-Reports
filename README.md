@@ -48,8 +48,9 @@ headers, and home rendering, then always stops the process. It does not use prod
 Official Vercel references checked for this setup:
 [function regions](https://vercel.com/docs/functions/configuring-functions/region),
 [project configuration](https://vercel.com/docs/project-configuration),
-[environment variables](https://vercel.com/docs/environment-variables), and
-[Pro plan](https://vercel.com/docs/plans/pro-plan).
+[environment variables](https://vercel.com/docs/environment-variables),
+[Pro plan](https://vercel.com/docs/plans/pro-plan), and
+[Data Processing Addendum](https://vercel.com/legal/dpa).
 
 ## Source layout
 

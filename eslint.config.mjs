@@ -17,6 +17,19 @@ const eslintConfig = defineConfig([
     "original-copies/**",
     "coming-soon/**",
     "scripts/chatgpt-export/**",
+    // Local design/agent/reference workspaces are not application source.
+    "hallmark/**",
+    "design-lab/**",
+    ".agents/**",
+    ".sites-runtime/**",
+    ".openai/**",
+    ".hallmark/**",
+    "output/**",
+    "screenshots/**",
+    "dist/**",
+    ".wrangler/**",
+    "outputs/**",
+    "work/**",
   ]),
 ]);
 
