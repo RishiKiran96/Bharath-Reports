@@ -36,6 +36,29 @@ The main brand colours are CSS variables at the top of `app/globals.css`, so the
 npm run build
 ```
 
+## Deploying to the live site (bharathreports.com)
+
+One command from this laptop (after committing your changes):
+
+```bash
+bash scripts/deploy.sh
+```
+
+It pushes to GitHub, pulls + installs + builds + restarts on the VPS, then
+checks the live site is healthy. Flags: `--no-install` (skip `npm ci` for pure
+content changes), `--no-push`, `--allow-dirty`. Every successful deploy is
+tagged `deploy-<timestamp>` for easy rollback.
+
+## Uptime monitoring
+
+```bash
+bash scripts/monitor-install.sh
+```
+
+Installs a 2-minute watchdog on the VPS that auto-restarts the site on failure
+and pushes a phone alert (free ntfy app — no account needed). See the
+UptimeRobot note in the script for an optional web dashboard with e-mail alerts.
+
 ## License
 
 This project is licensed under the **Business Source License 1.1** (BUSL-1.1) — see the [LICENSE](LICENSE) file for details.
