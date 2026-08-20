@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# deploy.sh — one-command deploy of the Bharath Reports site to the VPS.
+# deploy.sh — LEGACY one-command deploy of the apex coming-soon site to the VPS.
+#
+# The production app now deploys through Vercel's GitHub integration. Keep this
+# script only for the existing VPS rollback path; it does not deploy the Vercel app.
 #
 # What it does:
 #   1. Preflight: on `main`, no uncommitted tracked changes, GitHub reachable.

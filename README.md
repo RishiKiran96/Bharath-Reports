@@ -1,67 +1,72 @@
-# Bharath Reports landing page
+# Bharath Reports
 
-A one-page, responsive landing-page prototype for Bharath Reports.
+A one-page landing page for Bharath Reports, a private place to organise family health records. The
+current page is preserved as a public marketing page; OTP and health-record storage are not enabled.
 
-## Open it locally
+## Local development
 
 Prerequisite: Node.js 22 or newer.
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open the local address printed in the terminal.
-
-## Easy editing
-
-- `app/page.tsx` — all page text, sections, cards and login behaviour
-- `app/globals.css` — colours, typography, spacing and responsive styling
-- `public/bharath-reports-mark.png` — cropped logo mark
-- `public/bharath-reports-logo.png` — full supplied logo
-
-The main brand colours are CSS variables at the top of `app/globals.css`, so the whole page can be recoloured in one place.
-
-## Current prototype behaviour
-
-- Responsive desktop and mobile navigation
-- Smooth navigation between sections
-- Interactive mobile-number login panel
-- Basic phone-number validation
-- No backend, OTP delivery, account creation or health-record storage yet
-
-## Production check
+Open the local address printed by Next.js. Other checks:
 
 ```bash
 npm run build
+npm run start
+npm run lint
+npm run typecheck
+npm test
 ```
 
-## Deploying to the live site (bharathreports.com)
+`npm test` builds first, starts a bounded local `next start` process, checks `/api/health`, security
+headers, and home rendering, then always stops the process. It does not use production data or secrets.
 
-One command from this laptop (after committing your changes):
+## Vercel runtime
 
-```bash
-bash scripts/deploy.sh
-```
+- This is a standard Next.js app: `next dev`, `next build`, and `next start`.
+- `vercel.json` sets Node Function deployment region `bom1` (Mumbai), colocated with Supabase Mumbai.
+- Connect the private GitHub repository to Vercel. Production deploys from `main`; previews are
+  synthetic-only and must use a separate non-production Supabase project.
+- Vercel hosts public/static marketing pages and a client-rendered authenticated app shell only.
+  Medical payloads must go directly from the browser to Supabase under RLS. Do not add medical Vercel
+  API routes, Server Actions, or SSR data fetching. `/api/health` is a sanitized operational check only.
+- The Supabase service-role key is never a frontend or Vercel runtime variable. Use only the public
+  client names/placeholders in [`.env.example`](./.env.example); privileged work stays Supabase-side.
+- Add the exact app DNS record shown by the Vercel dashboard to Wix. Never guess a CNAME target and do
+  not change nameservers.
+- Vercel Hobby is for personal, non-commercial use. Production requires Vercel Pro (currently listed
+  at US$20/month base with usage credit); do not rely on Hobby for this service. No plan has been
+  purchased by this repository.
+- Content Security Policy is intentionally deferred until the authenticated client and its allowed
+  origins are fixed; adding it prematurely can break Next.js. Treat CSP as an authentication launch
+  milestone, not as permission to send medical data through Vercel.
 
-It pushes to GitHub, pulls + installs + builds + restarts on the VPS, then
-checks the live site is healthy. Flags: `--no-install` (skip `npm ci` for pure
-content changes), `--no-push`, `--allow-dirty`. Every successful deploy is
-tagged `deploy-<timestamp>` for easy rollback.
+Official Vercel references checked for this setup:
+[function regions](https://vercel.com/docs/functions/configuring-functions/region),
+[project configuration](https://vercel.com/docs/project-configuration),
+[environment variables](https://vercel.com/docs/environment-variables), and
+[Pro plan](https://vercel.com/docs/plans/pro-plan).
 
-## Uptime monitoring
+## Source layout
 
-```bash
-bash scripts/monitor-install.sh
-```
+- `app/page.tsx` and `app/globals.css` — preserved landing-page content and styling
+- `app/api/health/route.ts` — sanitized, no-store health check
+- `next.config.ts` — central security headers and no-store rules for `/api/*` and `/app/*`
+- `public/` — supplied logo and public assets
+- `db/`, `drizzle.config.ts`, and Drizzle dependencies — reserved for the parallel Supabase foundation work; the frontend TypeScript boundary excludes `db/` until that branch lands
+- `coming-soon/` — static apex rollback page for the existing VPS
 
-Installs a 2-minute watchdog on the VPS that auto-restarts the site on failure
-and pushes a phone alert (free ntfy app — no account needed). See the
-UptimeRobot note in the script for an optional web dashboard with e-mail alerts.
+## VPS rollback path (legacy)
+
+The apex and `www` remain on the existing VPS coming-soon page. `scripts/deploy.sh` and
+`scripts/monitor-install.sh` are retained as **legacy VPS application/monitoring scripts** for that
+rollback path; they do not deploy the Vercel app and are not part of the Vercel workflow. Do not run
+them as a substitute for the Vercel GitHub integration.
 
 ## License
 
-This project is licensed under the **Business Source License 1.1** (BUSL-1.1) — see the [LICENSE](LICENSE) file for details.
-
-The "Bharath Reports" name, logos, and brand assets are reserved by Sri Balaji Health Group / Rishi Kiran.
-
+This project is licensed under the **Business Source License 1.1** (BUSL-1.1) — see the [LICENSE](LICENSE) file.

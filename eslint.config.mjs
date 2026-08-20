@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Reference/design and legacy VPS artifacts are not part of the Next runtime.
+    "designs/**",
+    "original-copies/**",
+    "coming-soon/**",
+    "scripts/chatgpt-export/**",
   ]),
 ]);
 
