@@ -5,6 +5,8 @@
 > **Status:** Pre-launch. Brand, domain, design and launch plan settled; only a static landing-page prototype exists so far (no backend).
 > **Owner/founder:** Rishi Kiran (resident doctor), Vijayawada, Andhra Pradesh, India
 > **This document synthesises 9 ChatGPT/Codex working sessions.** Full raw transcripts are in `output/chatgpt-shares/`.
+>
+> **Hosting update (2026-08-20):** [`docs/architecture/ADR-002-vercel-supabase.md`](docs/architecture/ADR-002-vercel-supabase.md) supersedes older Cloudflare Pages/Workers and VPS-app plans. Canonical now: Wix DNS, Vercel Next.js (`bom1`) at `app.bharathreports.com`, Supabase Pro Mumbai, VPS static apex only.
 
 ---
 
@@ -14,9 +16,9 @@ Bharath Reports is a mobile-first, personal + family health-record platform for 
 The product promise is **"text records free; report images never required"** — users type in lab values,
 prescriptions and notes, and manage profiles for themselves, children and elderly parents under one
 account. The internal codename is **Blue Arrow**. The `.com` domain is owned and verified. A
-plum–mauve brand system and a one-page landing prototype are done. The plan is a cheap, invitation-only
-30–50-person pilot in Vijayawada built on Supabase (Mumbai) + Cloudflare Pages, with OTP login via
-MSG91/DLT, before any paid infrastructure.
+plum–mauve brand system and a one-page landing prototype are done. The current plan is an invitation-only
+30–50-person pilot in Vijayawada built on Vercel Next.js (Mumbai `bom1`) + Supabase Pro (Mumbai), with
+OTP login via MSG91/DLT. Production infrastructure starts with synthetic data only.
 
 ---
 
@@ -147,7 +149,7 @@ on-device OCR is a strong differentiator (image never reaches the server).
 | Trademark | File word mark **BHARATH REPORTS**, Class 42, ₹4,500, individual, "proposed to be used" | Secures early date cheaply; postpone only due to cost |
 | Company | Don't incorporate yet | Pilot first; incorporate parent entity before real public data |
 | Backend | Supabase (Mumbai `ap-south-1`), PostgreSQL + RLS + Auth | Indian data residency, DB-level access control |
-| Frontend/hosting | React + TypeScript + Vite + PWA on Cloudflare Pages | Cheap, fast, static; health data lives in Supabase |
+| Frontend/hosting | Next.js + TypeScript + PWA on Vercel Pro (`bom1`) | Works with Wix-managed DNS through an `app` CNAME; native SSR/previews; colocated with Supabase Mumbai |
 | SMS | MSG91 (alt: Exotel) via DLT, custom Supabase SMS hook | India-focused, DLT guidance, API |
 | Adopt OSS? | Use **MediKeep** as design/data-model reference; build a smaller app | Full MediKeep backend is too big for a text-first product |
 | Positioning | Record-keeping only, never diagnosis/treatment | Avoids CDSCO medical-device classification |
@@ -195,16 +197,16 @@ on-device OCR is a strong differentiator (image never reaches the server).
 
 | Layer | Choice |
 |---|---|
-| Frontend | React + TypeScript, Vite, PWA, Tailwind, mobile-first, app shell cached offline (**never** cache medical API responses) |
+| Frontend | Next.js + React + TypeScript, PWA, Tailwind, mobile-first, app shell cached offline (**never** cache authenticated/RSC/medical responses) |
 | Backend | Supabase hosted in Mumbai (`ap-south-1`) — PostgreSQL, Auth, RLS, Edge Functions, audit tables |
 | Plan | Supabase **Pro** for real health data (US$25/mo: automated daily 7-day backups); free plan has no backups and pauses |
 | Auth | Public pilot: mobile OTP; internal: email magic link; recovery via verified email; custom SMS hook |
-| Hosting | Cloudflare Pages (static frontend); DNS/HTTPS on Cloudflare; private GitHub repo |
+| Hosting | Vercel Pro, Functions pinned to Mumbai `bom1`; Wix remains authoritative DNS; private GitHub repo; `app.bharathreports.com` only after generated-URL tests |
 | Email | Zoho Mail Free for human mail (`hello@`, `support@`, `privacy@`, `admin@`); separate transactional service (Amazon SES/Resend/Postmark) for system mail |
 | SMS | MSG91 (alt: Exotel), rates ~₹0.25/SMS at low volume |
 | Source control | Private GitHub |
 
-Environments: `demo` (synthetic data only) and `app` (production); separate Supabase projects; never copy real user data into dev.
+Environments: local and protected Vercel previews use a separate synthetic-only Supabase dev project; production uses a separate Supabase Pro project. Never expose production values to untrusted preview builds or copy real user data into dev.
 
 ### Database tables (planned)
 
@@ -316,7 +318,7 @@ Paperless/Papra, AI interpretation, US lab parsers, treatment planning.
 
 ## 12. Recommended launch roadmap
 
-1. Build the synthetic-data PWA (Supabase + Cloudflare Pages).
+1. Build and test the synthetic-data PWA (Vercel generated URL + Supabase development project).
 2. Finalise public name + trademark search (done: clear in Class 42).
 3. Incorporate parent entity (Sri Balaji Health Group Pvt Ltd) before real public data.
 4. Prepare privacy notice, consent text, terms, deletion + breach procedures.
