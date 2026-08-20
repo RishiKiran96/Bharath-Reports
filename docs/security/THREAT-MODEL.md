@@ -5,7 +5,7 @@
 > **Out of scope:** OCR/images/AI/payments/ABHA (deferred). This is not legal advice or a compliance certification.
 > **Architecture note:** Wix remains registrar/authoritative DNS; apex and `www` remain on the VPS landing page; `app.bharathreports.com` uses the exact Vercel-provided DNS record. Cloudflare Workers/DNS/Paid are not in this design. Turnstile or hCaptcha may be used as a provider-neutral CAPTCHA control.
 >
-> **Contract constraint (binary):** Vercel DPA Schedule 1 §6 currently prohibits sensitive or special-category data in Customer Data. Treat medical records as prohibited from the Vercel processing plane unless counsel and Vercel give explicit written approval. Vercel Pro and `bom1` do not waive this restriction. The canonical design is public/static Next pages plus a client-rendered authenticated shell; the browser talks directly to Supabase under RLS, privileged medical operations remain Supabase-side, and medical data never enters Vercel SSR, Server Actions, route/API payloads, logs, or analytics.
+> **Contract constraint (binary):** Vercel DPA Schedule 1 §6 currently prohibits sensitive or special-category data in Customer Data. Treat medical records as prohibited from the Vercel processing plane absent explicit written contractual approval. Vercel Pro and `bom1` do not waive this restriction. The canonical design is public/static Next pages plus a client-rendered authenticated shell; the browser talks directly to Supabase under RLS, privileged medical operations remain Supabase-side, and medical data never enters Vercel SSR, Server Actions, route/API payloads, logs, or analytics. Before real data, counsel must confirm this boundary and whether separate written confirmation from Vercel is required.
 
 ## 1. Assets (ranked by harm)
 
@@ -62,7 +62,7 @@
 - **Guardian overreach after majority:** at 18, access becomes re-authorization/request flow; this is a launch gate before a managed minor reaches majority.
 - **Shared/unlocked device:** short session policy, prominent sign-out, no health data in local storage/notifications, and step-up OTP for export/delete/number change.
 - **OTP bombing and enumeration:** per-phone and per-IP limits, CAPTCHA (Turnstile or hCaptcha), identical unknown-number responses, MSG91 spend alert/cap, and a tested disable switch.
-- **Export coercion:** fresh step-up, tenant-scoped server-side export, audit event, no-store response, and no PII in URL/query parameters.
+- **Export coercion:** fresh step-up, tenant-scoped Supabase-side export, audit event, no-store handling, and no PII in URL/query parameters.
 - **Support impersonation:** documented identity verification; number change requires old-number verification or a documented cooling period and notification.
 - **Deletion-as-harm:** step-up and confirmation, grace/soft-delete policy, and retained metadata-only audit event.
 
@@ -72,7 +72,7 @@ Rank reflects the 30–50-user pilot. **Bold P0 items must be closed before real
 
 | ID | Threat | L | I | Rank | Primary mitigations |
 |---|---|---:|---:|---|---|
-| **T0** | **Medical data enters the Vercel processing plane despite the DPA restriction** | M | Critical | **P0** | Binary architecture test proves public/static pages + client-rendered auth shell, direct browser-to-Supabase RLS access, Supabase-side privileged operations, and no medical SSR/Server Actions/Vercel API payloads/logs/analytics; obtain counsel/vendor written confirmation before real data |
+| **T0** | **Medical data enters the Vercel processing plane despite the DPA restriction** | M | Critical | **P0** | Binary architecture test proves public/static pages + client-rendered auth shell, direct browser-to-Supabase RLS access, Supabase-side privileged operations, and no medical SSR/Server Actions/Vercel API payloads/logs/analytics; obtain counsel review before real data and Vercel confirmation if that review requires it |
 | **T1** | **RLS/IDOR cross-tenant read or write** from a policy, table, RPC, or family grant error | M | Critical | **P0** | Default-deny, `ENABLE` + `FORCE ROW LEVEL SECURITY`; policies use JWT/`auth.uid()`; two-user tests cover every table/RPC and grant/revoke path |
 | **T2** | **Service-role key leakage** into source, Vercel env, bundle, logs, PR build, or browser | M | Critical | **P0** | No production service-role key in Vercel at all; secret scanning; env separation; rotation evidence; controlled Supabase admin plane only |
 | **T3** | **OTP bombing, brute force, enumeration, or provider spend abuse** | H | High | **P0** | App/provider rate limits, CAPTCHA, generic responses, MSG91 cap/alerts, lock/disable controls; verify actual configured Supabase behavior rather than asserting undocumented storage/hash/TTL details |
@@ -94,7 +94,7 @@ Rank reflects the 30–50-user pilot. **Bold P0 items must be closed before real
 
 ## 6. Required control checklist
 
-- [ ] **Binary architecture test passes:** public/static Next pages + client-rendered authenticated shell; browser-to-Supabase under RLS; privileged medical operations Supabase-side; no medical SSR, RSC/Server Actions, Vercel API payloads, logs, or analytics. Counsel/vendor written confirmation is recorded before real data.
+- [ ] **Binary architecture test passes:** public/static Next pages + client-rendered authenticated shell; browser-to-Supabase under RLS; privileged medical operations Supabase-side; no medical SSR, RSC/Server Actions, Vercel API payloads, logs, or analytics. Counsel's written boundary review is recorded before real data; separate Vercel confirmation is obtained if counsel or the applicable terms require it.
 - [ ] Supabase tables are default-deny, forced RLS; policies and RPCs use JWT + `auth.uid()`; two-user denial tests pass.
 - [ ] No production service-role key exists in Vercel, repo, CI, browser, preview, or artifact. Publishable/anon + user JWT only.
 - [ ] Preview/PR builds target a separate synthetic-only Supabase project and are protected from public access.

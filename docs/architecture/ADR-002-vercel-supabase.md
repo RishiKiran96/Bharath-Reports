@@ -40,6 +40,7 @@ This boundary is required because Vercel's current DPA Schedule 1 section 6 stat
 - Browser-to-Supabase requests use the Supabase publishable/anon key plus the user's JWT. PostgreSQL RLS using `auth.uid()` is the tenant boundary.
 - The Supabase `service_role` key is not placed in browser code or any Vercel environment. Privileged medical operations live behind reviewed Supabase-side functions/RPCs.
 - Production SMS uses a Supabase Send SMS Hook and MSG91 only after DLT approval and carrier testing.
+- Supabase's current DPA explicitly contemplates special-category health data, while its terms require a separate BAA for HIPAA-defined PHI. Gate B requires counsel to confirm the applicable Indian/non-HIPAA posture; this plan does not claim a HIPAA or DPDP certification.
 
 ### Environments and delivery
 

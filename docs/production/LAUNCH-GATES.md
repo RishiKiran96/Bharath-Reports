@@ -7,7 +7,7 @@
 
 Vercel DPA Schedule 1 §6 currently prohibits sensitive or special-category data in Customer Data. Medical records are therefore **prohibited from the Vercel processing plane absent explicit written contractual approval**. Vercel Pro and `bom1` do not waive this restriction.
 
-The required design is: public/static Next pages plus a client-rendered authenticated shell; the browser uses the Supabase publishable/anon key and user JWT to call Supabase directly under RLS; privileged medical operations are Supabase-side. Medical data must not enter Vercel SSR/RSC, Server Actions, route/API payloads, build output, logs, or analytics. A binary architecture test and counsel/vendor confirmation are required before real data.
+The required design is: public/static Next pages plus a client-rendered authenticated shell; the browser uses the Supabase publishable/anon key and user JWT to call Supabase directly under RLS; privileged medical operations are Supabase-side. Medical data must not enter Vercel SSR/RSC, Server Actions, route/API payloads, build output, logs, or analytics. A binary architecture test is required for synthetic infrastructure; counsel's written boundary review—and separate Vercel confirmation if that review requires it—is required before real data.
 
 Mumbai Function + Supabase placement is a latency choice, not an India-residency guarantee. Vercel, Supabase, GitHub, MSG91, CAPTCHA, and backup vendors may process data through their own infrastructure, subprocessors, and support arrangements; DPA/privacy review is mandatory.
 
@@ -21,7 +21,7 @@ Mumbai Function + Supabase placement is a latency choice, not an India-residency
 |---|---|---|---|---|
 | A1 | **Vercel Pro** is active for commercial production; Hobby is not used because official Hobby terms are non-commercial. Project uses the exact founder-approved app hostname and explicitly enforces Function region `bom1` (not default `iad1`) | Billing/project screenshots; project config; deployed-region evidence | F | R |
 | A2 | Preview and PR deployments use a separate synthetic-only Supabase dev project. Preview protection is enabled; no preview receives production secrets, tokens, records, or service-role key | Vercel environment inventory; dev project ref; protected-preview negative test | F | R |
-| A3 | **Binary medical-plane architecture test passes:** public/static pages and client-rendered auth shell; browser-to-Supabase under RLS; privileged medical operations Supabase-side; no medical SSR/RSC, Server Actions, Vercel API payloads, logs, or analytics | Test report covering source/build, network fixtures, route payloads, log/analytics fixtures; counsel/vendor confirmation | F + L | R |
+| A3 | **Binary medical-plane architecture test passes:** public/static pages and client-rendered auth shell; browser-to-Supabase under RLS; privileged medical operations Supabase-side; no medical SSR/RSC, Server Actions, Vercel API payloads, logs, or analytics | Synthetic test report covering source/build, network fixtures, route payloads, and log/analytics fixtures | F | R |
 | A4 | **RLS enabled + FORCED on every user table; default-deny.** Two-user isolation suite proves A cannot read/write/delete B through every table, RPC, family grant/revoke path, or privileged operation | CI/prod-test link; policy export; test file paths | F | R |
 | A5 | **No production service-role key exists in Vercel at all**—nor repo, CI, browser, preview, or deployable artifact. Runtime uses publishable/anon key + user JWT only | Secret scan and artifact scan; Vercel variable inventory (names only); rotation record | F | R |
 | A6 | Production/preview variables are isolated; untrusted PR builds cannot access production data or secrets. GitHub/Vercel integration is least-privilege and production deploys have reviewed provenance | Environment matrix; PR negative test; integration settings; deployment provenance record | F | R |
@@ -48,7 +48,7 @@ Mumbai Function + Supabase placement is a latency choice, not an India-residency
 | B1 | **DLT complete:** principal entity, header, OTP/service templates, MSG91 sender chain, and carrier delivery tested on Jio, Airtel, and Vi | IDs, template approvals, timestamped test-SMS evidence | F | R |
 | B2 | MSG91 low-balance/monthly hard cap and app-side per-phone daily OTP cap are active; Vercel spend alerts/hard limit remain active | Console/config evidence; alert test | F | R |
 | B3 | Privacy notice, terms, grievance contact, consent and withdrawal flows are live/versioned in EN/TE/KN; account, marketing, channel, and adult authorization consent are separately recorded and counsel-reviewed | Published URLs; consent version samples; counsel sign-off | F + L | R |
-| B4 | **Vercel contract/data-plane confirmation:** binary architecture test still passes, no medical SSR/Server Actions/Vercel API/log/analytics path exists, and counsel plus Vercel/vendor confirmation is recorded or explicit written approval is obtained | Signed review and current test artifact | F + L | R |
+| B4 | **Vercel contract/data-plane review:** binary architecture test still passes; no medical SSR/Server Actions/Vercel API/log/analytics path exists; counsel confirms in writing that the boundary satisfies the applicable terms and identifies whether separate Vercel confirmation is required. Obtain that confirmation if required | Counsel review, any required vendor response, and current test artifact | F + L | R |
 | B5 | Step-up OTP is enforced and tested for export, deletion, phone-number change, and adding an adult family member | Test artifact with challenge and audit events | F | R |
 | B6 | Two-user RLS suite is re-run against production with synthetic accounts: every table/RPC, family grant/revoke, adult authorization, guardian-child access, and revoked-session denial passes | CI/prod-test link; policy diff | F | R |
 | B7 | Adult/minor authorization is tested: adult approval before sharing, versioned guardian consent, visible revoke, and age-18 re-authorization path | End-to-end tests and authorization records | F | R |
@@ -92,7 +92,7 @@ Mumbai Function + Supabase placement is a latency choice, not an India-residency
 Any one blocks the associated gate.
 
 **Gate A:**
-1. Medical-plane architecture test fails, written counsel/vendor confirmation is absent, or medical data reaches Vercel SSR/RSC, Server Actions, API payloads, logs, or analytics.
+1. Medical-plane architecture test fails or medical data reaches Vercel SSR/RSC, Server Actions, API payloads, logs, or analytics. (Counsel/vendor review is a Gate B requirement, not a blocker for synthetic-only Gate A.)
 2. Any RLS isolation test fails or any user table lacks `FORCE ROW LEVEL SECURITY`.
 3. A production service-role key appears in Vercel, repo, CI, browser, preview, or artifact.
 4. Preview can access production data/secrets, or an untrusted PR can obtain them.
@@ -103,7 +103,7 @@ Any one blocks the associated gate.
 **Gate B:**
 1. DLT/MSG91 delivery is not approved and tested on real carriers; never use an unregistered fallback.
 2. Any Gate A architecture, RLS, service-role, preview-isolation, no-store, or cost control regresses.
-3. Counsel/vendor confirmation for the Vercel medical-data restriction or required privacy/DPA review is missing.
+3. Counsel's written Vercel-boundary/privacy/DPA review is missing, or any vendor confirmation that review requires has not been obtained.
 4. Step-up auth, adult/minor authorization, consent/versioning, invite-only enforcement, or restore evidence is missing.
 5. External review is absent without an explicit written risk acceptance; recommendation remains to treat it as hard.
 
@@ -115,6 +115,6 @@ Any one blocks the associated gate.
 
 ## 5. Minimum floor — never defer
 
-RLS + two-user denial; no production service-role key in Vercel; the binary medical-plane architecture test; preview isolation; protected `main` and deploy provenance; explicit `bom1`; provider-backed OTP throttling/CAPTCHA/spend cap; step-up auth; `no-store` and Vercel CDN-header tests; PII-free logs/analytics; Supabase backups + restore drill; versioned consent/grievance; adult/minor authorization; invite-only enforcement; kill switches; incident response; counsel/vendor DPA review before real data; and external review before public launch.
+RLS + two-user denial; no production service-role key in Vercel; the binary medical-plane architecture test; preview isolation; protected `main` and deploy provenance; explicit `bom1`; provider-backed OTP throttling/CAPTCHA/spend cap; step-up auth; `no-store` and Vercel CDN-header tests; PII-free logs/analytics; Supabase backups + restore drill; versioned consent/grievance; adult/minor authorization; invite-only enforcement; kill switches; incident response; counsel DPA/boundary review (plus vendor confirmation if required) before real data; and external review before public launch.
 
 *Review trigger: any new data type, role, vendor, deployment path, or before public launch.*
