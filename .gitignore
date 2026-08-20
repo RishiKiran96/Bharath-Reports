@@ -49,3 +49,7 @@ output/
 .hallmark/
 screenshots/
 hallmark/
+
+# coming-soon review artifacts (only index.html ships)
+coming-soon/measure.cjs
+coming-soon/preview-*.png
