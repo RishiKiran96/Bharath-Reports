@@ -58,8 +58,10 @@ table contains a phone number.
   access; the product flow/notice for that impact is unresolved and blocks
   real-data launch.
 
-The helper functions derive the caller from `auth.uid()` rather than accepting
-a user ID parameter. They are `SECURITY DEFINER`, owned by the no-login
+The helper functions derive the caller from PostgREST's signed JWT request
+settings (`private.request_uid()`), rather than accepting a user ID parameter
+or requiring grants on Supabase's protected `auth` schema. They are
+`SECURITY DEFINER`, owned by the no-login
 `app_backend` role, use `SET search_path = ''`, and fully qualify application
 objects. `app_backend` has `BYPASSRLS` only because it must safely evaluate
 membership predicates under FORCE RLS; it has explicit table grants and no
@@ -71,7 +73,7 @@ a definer trigger would see `current_user = app_backend` and defeat the guard.
 ```text
 browser ── user JWT ──> PostgREST / RPC ──> RLS + limited table grants
                                       │
-                                      └── app_* definer RPC (rechecks auth.uid)
+                                      └── app_* definer RPC (rechecks verified JWT claims)
 
 trusted non-Vercel ops job ── service_role ──> service-only deletion/housekeeping RPCs
                                               └── outreach schema
@@ -85,7 +87,8 @@ are not executable by `authenticated`.
 `app_invite_member` returns an invite token only to the authorized creator;
 SMS/WhatsApp delivery belongs in trusted non-Vercel code because provider
 credentials must never be in the browser. Acceptance requires the caller's
-confirmed `auth.users.phone` to match the stored `+91…` invite exactly.
+signed phone-auth JWT claim to match the stored `+91…` invite exactly; the SQL
+layer does not query Supabase's protected Auth tables.
 
 `person_authorizations` proves a verified invite flow, **not** versioned adult
 consent evidence. Exact consent text/version, withdrawal, and an age-18
@@ -119,8 +122,9 @@ Database audit is not a complete compliance log:
    profile, consent/support rows, and creator references; it writes the
    metadata-only `private.deleted_accounts` proof ledger.
 3. The job reads `app_pending_auth_deletions()`, calls the supported Supabase
-   Auth Admin `deleteUser()` API, then calls `app_mark_account_auth_deleted()`.
-   The final RPC refuses to mark completion while the `auth.users` row exists.
+   Auth Admin `deleteUser()` API, verifies success (or idempotent absence), then
+   calls `app_mark_account_auth_deleted()`. The final RPC trusts only that
+   service-role boundary and never queries the protected `auth.users` table.
 
 The SQL layer intentionally does **not** delete `auth.users` directly. The job
 must use the supported Auth Admin API and treat a previously absent user as an

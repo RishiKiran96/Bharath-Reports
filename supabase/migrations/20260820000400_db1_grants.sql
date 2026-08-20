@@ -22,7 +22,6 @@ grant usage on schema public to authenticated, service_role, app_backend, supaba
 grant usage on schema audit to app_backend;
 grant usage on schema private to app_backend;
 grant usage on schema outreach to service_role;
-grant usage on schema auth to app_backend;
 
 -- app_backend temporarily needed CREATE only to accept function ownership in
 -- earlier baseline files. It remains no-login and now has no schema DDL grant.
@@ -128,11 +127,9 @@ grant select, insert, update on private.deleted_accounts to app_backend;
 -- schema. It is not in PostgREST db-schemas and no browser role has USAGE.
 grant select, insert, update, delete on all tables in schema outreach to service_role;
 
--- Needed only by hardened functions: verified invite-phone comparison and the
--- final Auth-existence assertion. Auth deletion itself is intentionally via
--- the supported Auth Admin API in trusted server code, not SQL DML here.
-grant select (id, phone, phone_confirmed_at) on auth.users to app_backend;
-grant execute on function auth.uid() to app_backend;
+-- Application-owned DB code never reads or mutates the protected auth schema.
+-- Verified identity/phone come from PostgREST's signed JWT request settings;
+-- Auth deletion uses the supported Auth Admin API in trusted server code.
 
 -- ---------------------------------------------------------------------------
 -- Functions: revoke all defaults, then explicitly expose the minimum
@@ -143,7 +140,7 @@ revoke all on all functions in schema private from public, anon, authenticated, 
 revoke all on all functions in schema public from public, anon, authenticated, service_role;
 
 -- Helper predicates are callable only because RLS policy evaluation needs
--- EXECUTE. They derive identity from auth.uid() and cannot inspect another user.
+-- EXECUTE. They derive identity from verified request claims and cannot inspect another user.
 grant execute on function public.app_is_family_member(uuid) to authenticated;
 grant execute on function public.app_has_family_role(uuid, text[]) to authenticated;
 grant execute on function public.app_is_person_manager(uuid) to authenticated;

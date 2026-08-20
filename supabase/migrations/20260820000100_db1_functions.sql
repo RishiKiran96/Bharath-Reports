@@ -10,6 +10,42 @@
 begin;
 
 -- ---------------------------------------------------------------------------
+-- Verified PostgREST request claims for SECURITY DEFINER code.
+--
+-- Supabase's auth schema is owned by supabase_admin; the migration role cannot
+-- delegate schema USAGE to a custom function-owner role. Read the verified JWT
+-- claims that PostgREST places in transaction-local settings instead. Browser
+-- callers cannot choose these settings: PostgREST derives them from the signed
+-- access token. Tests set the same request.jwt.claims fixture explicitly.
+-- ---------------------------------------------------------------------------
+
+create or replace function private.request_uid()
+returns uuid
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.sub', true), ''),
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'
+  )::uuid
+$$;
+
+create or replace function private.request_phone()
+returns text
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.phone', true), ''),
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'phone'
+  )
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Internal audit writer (no client execute grant)
 -- ---------------------------------------------------------------------------
 
@@ -26,13 +62,13 @@ set search_path = ''
 as $$
 begin
   insert into public.audit_events (actor_user_id, action, entity_type, entity_id, family_id)
-  values (coalesce(p_actor_user_id, auth.uid()), p_action, p_entity_type, p_entity_id, p_family_id);
+  values (coalesce(p_actor_user_id, private.request_uid()), p_action, p_entity_type, p_entity_id, p_family_id);
 end
 $$;
 
 -- ---------------------------------------------------------------------------
--- Permission predicates. They deliberately derive the caller from auth.uid()
--- instead of accepting a caller-supplied user id, preventing helper-RPC abuse.
+-- Permission predicates derive the caller from PostgREST's verified request
+-- claims instead of accepting a caller-supplied user id.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.app_is_family_member(p_family_id uuid)
@@ -42,12 +78,12 @@ stable
 security definer
 set search_path = ''
 as $$
-  select auth.uid() is not null
+  select private.request_uid() is not null
      and exists (
        select 1
        from public.family_memberships as m
        where m.family_id = p_family_id
-         and m.user_id = auth.uid()
+         and m.user_id = private.request_uid()
      )
 $$;
 
@@ -58,12 +94,12 @@ stable
 security definer
 set search_path = ''
 as $$
-  select auth.uid() is not null
+  select private.request_uid() is not null
      and exists (
        select 1
        from public.family_memberships as m
        where m.family_id = p_family_id
-         and m.user_id = auth.uid()
+         and m.user_id = private.request_uid()
          and m.role = any(p_roles)
      )
 $$;
@@ -75,13 +111,13 @@ stable
 security definer
 set search_path = ''
 as $$
-  select auth.uid() is not null
+  select private.request_uid() is not null
      and exists (
        select 1
        from public.persons as p
        join public.family_memberships as m on m.family_id = p.family_id
        where p.id = p_person_id
-         and m.user_id = auth.uid()
+         and m.user_id = private.request_uid()
          and m.role in ('owner', 'manager')
      )
 $$;
@@ -93,20 +129,20 @@ stable
 security definer
 set search_path = ''
 as $$
-  select auth.uid() is not null
+  select private.request_uid() is not null
      and exists (
        select 1
        from public.persons as p
        left join public.family_memberships as m
          on m.family_id = p.family_id
-        and m.user_id = auth.uid()
+        and m.user_id = private.request_uid()
         and m.role in ('owner', 'manager')
        left join public.person_authorizations as a
          on a.person_id = p.id
-        and a.authorized_user_id = auth.uid()
+        and a.authorized_user_id = private.request_uid()
         and a.revoked_at is null
        where p.id = p_person_id
-         and (m.id is not null or a.id is not null or p.user_id = auth.uid())
+         and (m.id is not null or a.id is not null or p.user_id = private.request_uid())
      )
 $$;
 
@@ -117,21 +153,21 @@ stable
 security definer
 set search_path = ''
 as $$
-  select auth.uid() is not null
+  select private.request_uid() is not null
      and exists (
        select 1
        from public.reports as r
        join public.persons as p on p.id = r.person_id
        left join public.family_memberships as m
          on m.family_id = p.family_id
-        and m.user_id = auth.uid()
+        and m.user_id = private.request_uid()
         and m.role in ('owner', 'manager')
        left join public.person_authorizations as a
          on a.person_id = p.id
-        and a.authorized_user_id = auth.uid()
+        and a.authorized_user_id = private.request_uid()
         and a.revoked_at is null
        where r.id = p_report_id
-         and (m.id is not null or a.id is not null or p.user_id = auth.uid())
+         and (m.id is not null or a.id is not null or p.user_id = private.request_uid())
      )
 $$;
 
@@ -142,14 +178,14 @@ stable
 security definer
 set search_path = ''
 as $$
-  select auth.uid() is not null
+  select private.request_uid() is not null
      and exists (
        select 1
        from public.reports as r
        join public.persons as p on p.id = r.person_id
        join public.family_memberships as m on m.family_id = p.family_id
        where r.id = p_report_id
-         and m.user_id = auth.uid()
+         and m.user_id = private.request_uid()
          and m.role in ('owner', 'manager')
      )
 $$;
@@ -164,11 +200,11 @@ stable
 security definer
 set search_path = ''
 as $$
-  select auth.uid() is not null
+  select private.request_uid() is not null
      and exists (
        select 1
        from public.deletion_requests as r
-       where r.user_id = auth.uid()
+       where r.user_id = private.request_uid()
          and r.status in ('requested', 'processing', 'data_purged', 'failed')
      )
 $$;
@@ -185,7 +221,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_family_id uuid;
 begin
   if v_user_id is null then
@@ -227,7 +263,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_token uuid := gen_random_uuid();
   v_phone_e164 text := btrim(coalesce(p_phone_e164, ''));
   v_linked_user_id uuid;
@@ -290,9 +326,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_phone_e164 text;
-  v_phone_confirmed_at timestamptz;
   v_linked_user_id uuid;
   v_invitation public.family_invitations%rowtype;
 begin
@@ -312,13 +347,12 @@ begin
     return false;
   end if;
 
-  select u.phone, u.phone_confirmed_at
-    into v_phone_e164, v_phone_confirmed_at
-  from auth.users as u
-  where u.id = v_user_id;
+  -- A Supabase phone-auth access token is issued only after Auth verifies the
+  -- OTP. Compare its signed phone claim to the invitation target; never query
+  -- or mutate the protected auth schema from application-owned DB code.
+  v_phone_e164 := private.request_phone();
 
-  if not found
-     or v_phone_confirmed_at is null
+  if v_phone_e164 is null
      or v_phone_e164 is distinct from v_invitation.phone_e164 then
     raise exception 'this invitation was sent to a different verified phone' using errcode = '42501';
   end if;
@@ -373,7 +407,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_family_id uuid;
 begin
   if v_user_id is null then
@@ -412,7 +446,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_current_role text;
 begin
   if v_user_id is null then
@@ -455,7 +489,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_current_role text;
 begin
   if v_user_id is null then
@@ -508,7 +542,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_family_id uuid;
   v_changed boolean := false;
 begin
@@ -552,7 +586,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if auth.uid() is null then
+  if private.request_uid() is null then
     raise exception 'authentication required' using errcode = '42501';
   end if;
   if public.app_has_active_deletion_request() then
@@ -574,7 +608,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
   v_request_id uuid;
 begin
   if v_user_id is null then
@@ -599,7 +633,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_user_id uuid := auth.uid();
+  v_user_id uuid := private.request_uid();
 begin
   if v_user_id is null then
     raise exception 'authentication required' using errcode = '42501';
@@ -733,8 +767,8 @@ end
 $$;
 
 -- The trusted worker calls this only after Auth Admin deleteUser() reports
--- success (or an idempotent "already absent" result). Checking auth.users here
--- prevents marking a still-live identity as deleted.
+-- success (or an idempotent "already absent" result). The service boundary is
+-- responsible for that assertion; application-owned SQL does not read auth.users.
 create or replace function public.app_mark_account_auth_deleted(p_user_id uuid)
 returns boolean
 language plpgsql
@@ -745,10 +779,6 @@ begin
   if p_user_id is null then
     raise exception 'user id is required' using errcode = '22023';
   end if;
-  if exists (select 1 from auth.users as u where u.id = p_user_id) then
-    raise exception 'auth user still exists' using errcode = '22023';
-  end if;
-
   update private.deleted_accounts
   set auth_deleted_at = coalesce(auth_deleted_at, now())
   where user_id = p_user_id;
@@ -798,6 +828,8 @@ $$;
 -- Transfer definer functions out of the migration superuser before this
 -- migration commits. app_backend has CREATE temporarily from baseline 1/5;
 -- baseline 5/5 removes it after all ownership changes are complete.
+alter function private.request_uid() owner to app_backend;
+alter function private.request_phone() owner to app_backend;
 alter function audit.record(text, text, uuid, uuid, uuid) owner to app_backend;
 alter function public.app_is_family_member(uuid) owner to app_backend;
 alter function public.app_has_family_role(uuid, text[]) owner to app_backend;
@@ -824,9 +856,6 @@ alter function public.app_handle_new_user() owner to app_backend;
 
 -- Keep the Auth profile hook usable when baseline 3/5 installs its trigger,
 -- without exposing any application RPC to a client role between migrations.
-grant usage on schema auth to app_backend;
-grant select (id, phone, phone_confirmed_at) on auth.users to app_backend;
-grant execute on function auth.uid() to app_backend;
 grant insert on public.profiles, public.audit_events to app_backend;
 
 -- No client can execute a function during the intermediate migration state.

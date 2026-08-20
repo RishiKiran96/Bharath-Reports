@@ -218,7 +218,8 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', tests.uid_of('+916000000202')::text, true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
-select set_config('request.jwt.claims', json_build_object('sub', tests.uid_of('+916000000202'), 'role', 'authenticated')::text, true);
+select set_config('request.jwt.claim.phone', '+916000000202', true);
+select set_config('request.jwt.claims', json_build_object('sub', tests.uid_of('+916000000202'), 'role', 'authenticated', 'phone', '+916000000202')::text, true);
 
 select ok(
   (select public.app_accept_invite(value::uuid) from tests.state where key = 'adult_invite'),

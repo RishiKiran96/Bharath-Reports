@@ -93,8 +93,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if auth.uid() is not null then
-    new.created_by := auth.uid();
+  if private.request_uid() is not null then
+    new.created_by := private.request_uid();
     new.created_at := now();
   end if;
   return new;
@@ -108,9 +108,9 @@ security definer
 set search_path = ''
 as $$
 begin
-  if auth.uid() is not null then
-    new.user_id := auth.uid();
-    new.recorded_by := auth.uid();
+  if private.request_uid() is not null then
+    new.user_id := private.request_uid();
+    new.recorded_by := private.request_uid();
     new.recorded_at := now();
   end if;
   return new;
@@ -125,8 +125,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if auth.uid() is not null then
-    new.user_id := auth.uid();
+  if private.request_uid() is not null then
+    new.user_id := private.request_uid();
     new.created_at := now();
   end if;
   return new;
