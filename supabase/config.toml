@@ -1,0 +1,37 @@
+# Supabase CLI local configuration — Bharath Reports DB1.
+# This is a local identifier, NOT a linked cloud project ref. `supabase link`
+# keeps the real ref under supabase/.temp/, which is gitignored.
+project_id = "bharath_reports_local"
+
+[api]
+enabled = true
+port = 54321
+# Keep private/outreach out of the Data API. Production PostgREST db-schemas
+# must remain exactly public (plus Supabase's graphql_public support schema).
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:5173"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+
+# The product login path is phone OTP. Real SMS/DLT provider settings belong in
+# the Supabase project dashboard or secret management, never in this file.
+[auth.email]
+enable_signup = false
+
+[auth.sms]
+enable_signup = true
+enable_confirmations = true

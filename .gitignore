@@ -53,3 +53,10 @@ hallmark/
 # coming-soon review artifacts (only index.html ships)
 coming-soon/measure.cjs
 coming-soon/preview-*.png
+
+# Supabase CLI local state (never commit a linked project ref)
+supabase/.temp/
+supabase/.branches/
+
+# Drizzle drift artifacts are local-only; reviewed Supabase SQL is authoritative.
+/drizzle/

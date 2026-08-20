@@ -167,7 +167,9 @@ on-device OCR is a strong differentiator (image never reaches the server).
   selling of health data.
 
 ### CERT-In
-- Qualifying entities must retain ICT system logs **180 days within India**. Log security events, never medical values.
+- Obtain current counsel/operations advice before setting log-retention or
+  geographic-residency claims. Log security events, never medical values; the
+  DB audit ledger is not by itself a compliance log.
 
 ### Trademark
 - Search cleared: **no exact "BHARATH REPORTS" in Class 42**; 44 phonetic results, none confusingly close.

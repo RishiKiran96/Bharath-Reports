@@ -30,6 +30,20 @@ The main brand colours are CSS variables at the top of `app/globals.css`, so the
 - Basic phone-number validation
 - No backend, OTP delivery, account creation or health-record storage yet
 
+## Database foundation (Supabase + PostgreSQL)
+
+The data layer now lives in this repo:
+
+- **`supabase/README.md`** — schema, deny-by-default RLS policy model, privileged
+  RPCs, trust boundary, migration/test/deletion guidance (start here).
+- **`supabase/migrations/`** — the SQL source of truth (applied via Supabase CLI,
+  never by drizzle-kit).
+- **`supabase/tests/`** — pgTAP isolation suite (two-user/family matrix); run with
+  `npm run db:test`.
+- **`db/`** — Drizzle typed mirror (`db/schema.ts`, `db/index.ts`) for app code.
+
+No backend routes exist yet; the landing page does not touch the database.
+
 ## Production check
 
 ```bash

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Deterministic LOCAL-only pgTAP runner for DB1.
+#
+# It refuses a linked project ref before starting anything, then starts the
+# local Docker stack, resets only the local database, and runs every SQL file
+# under supabase/tests/database/. It never runs db push or contacts production.
+# =============================================================================
+
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+if [[ -f supabase/.temp/project-ref ]]; then
+  echo "ERROR: this worktree is linked to a Supabase project; refusing local test run." >&2
+  echo "Remove the local link first (supabase unlink) and retry." >&2
+  exit 2
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "ERROR: Docker Desktop is not running. Start it before running local DB tests." >&2
+  exit 1
+fi
+
+if command -v supabase >/dev/null 2>&1; then
+  supabase_cmd=(supabase)
+elif command -v npx >/dev/null 2>&1; then
+  # npx may download the CLI on a developer machine; it still targets --local.
+  supabase_cmd=(npx --yes supabase)
+else
+  echo "ERROR: Supabase CLI not found. Install it or make npx available." >&2
+  exit 1
+fi
+
+echo ">> Starting local Supabase containers..."
+"${supabase_cmd[@]}" start
+
+echo ">> Resetting local database (migrations + synthetic seed only)..."
+"${supabase_cmd[@]}" db reset --local
+
+echo ">> Running pgTAP tests in supabase/tests/database/..."
+"${supabase_cmd[@]}" test db --local
+
+echo ">> OK — DB1 local RLS suite passed."
