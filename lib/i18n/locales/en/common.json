@@ -1,0 +1,33 @@
+{
+  "appName": "Bharath Reports",
+  "tagline": "Your family's health reports, sorted forever.",
+  "loading": "Loading…",
+  "error": {
+    "generic": "Something went wrong. Please try again.",
+    "network": "Could not reach the server. Check your connection and try again.",
+    "notFound": "This page or record does not exist.",
+    "denied": "You do not have access to this.",
+    "reauthenticate": "For your security, please verify it is you again."
+  },
+  "actions": {
+    "add": "Add",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "delete": "Delete",
+    "back": "Back",
+    "confirm": "Confirm",
+    "close": "Close",
+    "next": "Continue",
+    "skip": "Skip for now"
+  },
+  "empty": {
+    "noDataTitle": "Nothing here yet",
+    "noDataMessage": "Add your first record to get started.",
+    "filteredTitle": "No matches",
+    "filteredMessage": "Try adjusting your search or filters."
+  },
+  "privacy": {
+    "notGovernment": "Bharath Reports is a private service and is not affiliated with the Government of India."
+  }
+}

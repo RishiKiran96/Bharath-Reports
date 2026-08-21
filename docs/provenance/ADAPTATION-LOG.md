@@ -28,4 +28,14 @@ Upstream names and pins:
 
 | Local path | Upstream source | Class | Material modifications | Reviewer | Date |
 |---|---|---|---|---|---|
-| (none yet) | — | — | — | — | — |
+| `components/ui/EmptyState.tsx` | `medikeep` `frontend/src/components/shared/EmptyState.jsx` | ADAPT | TypeScript; prop-types removed; action allowed in icon variant; plum token colour | orchestrator (UP1) | 2026-08-21 |
+| `components/ui/LoadingState.tsx` | `medikeep` `frontend/src/components/shared/MedicalPageLoading.jsx` | ADAPT | TypeScript; prop-types removed; plum loader colour | orchestrator (UP1) | 2026-08-21 |
+| `components/ui/PageHeader.tsx` | `medikeep` `frontend/src/components/layout/PageHeader.jsx` | ADAPT | Next App Router (`next/link`, `useRouter`) replaces react-router; AuthContext/admin logic removed; Mantine primitives; brand styling | orchestrator (UP1) | 2026-08-21 |
+| `components/ui/LanguageSwitcher.tsx` | `medikeep` `frontend/src/components/shared/LanguageSwitcher.tsx` | ADAPT | EN/TE/KN options; Mantine SegmentedControl; only non-medical storage key `bharath.language` | orchestrator (UP1) | 2026-08-21 |
+| `lib/i18n/config.ts` | `medikeep` `frontend/src/i18n/config.ts` | ADAPT | Blue Arrow namespaces (`common`, `nav`); EN/TE/KN; synchronous init for client shell | orchestrator (UP1) | 2026-08-21 |
+| `components/app-shell/AppShell.tsx` | `medikeep` `frontend/src/components/navigation/ResponsiveNavigation.jsx`; `healthsamurai-phr` `src/components/app-layout.tsx` | ADAPT | Mantine AppShell; Next App Router; Blue Arrow nav; no admin/theme-toggle surface; light-only theme | orchestrator (UP1) | 2026-08-21 |
+| `components/app-shell/DesktopSidebar.tsx` | `medikeep` `frontend/src/components/navigation/DesktopSidebar.jsx`; `healthsamurai-phr` `src/components/app-sidebar.tsx` | ADAPT | `next/link` + `usePathname` replace react-router; Blue Arrow sections only; brand styling; 44px targets | orchestrator (UP1) | 2026-08-21 |
+| `components/app-shell/MobileNavigation.tsx` | `medikeep` `frontend/src/components/navigation/MobileNavigation.jsx` | ADAPT | Next App Router; Blue Arrow sections; theme toggle removed; brand styling | orchestrator (UP1) | 2026-08-21 |
+| `components/app-shell/nav-config.ts` | `medikeep` `frontend/src/config/navigation.config.js` | REFERENCE | Blue Arrow-native nav model; donor items replaced (Dashboard/Search/Export/Help/Settings) | orchestrator (UP1) | 2026-08-21 |
+| `lib/theme.ts` | `medikeep` `frontend/src/theme.js` (Mantine theme setup) | REFERENCE | Blue Arrow plum/mauve tokens from HANDOVER §2; Mantine `createTheme` mapping | orchestrator (UP1) | 2026-08-21 |
+| `tests/components/ui-primitives.test.tsx` | `medikeep` `frontend/src/components/shared/EmptyState.test.jsx` patterns | ADAPT | Testing Library patterns ported for the adapted components | orchestrator (UP1) | 2026-08-21 |

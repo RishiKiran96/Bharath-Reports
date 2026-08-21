@@ -1,0 +1,16 @@
+{
+  "dashboard": "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್",
+  "family": "ಕುಟುಂಬ",
+  "addRecord": "ದಾಖಲೆ ಸೇರಿಸಿ",
+  "search": "ಹುಡುಕಾಟ",
+  "export": "ರಫ್ತು",
+  "help": "ಸಹಾಯ",
+  "settings": "ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
+  "logout": "ಲಾಗ್ ಔಟ್",
+  "language": "ಭಾಷೆ",
+  "section": {
+    "records": "ದಾಖಲೆಗಳು",
+    "account": "ಖಾತೆ"
+  },
+  "backToDashboard": "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಿ"
+}
