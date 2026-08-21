@@ -30,6 +30,8 @@ const eslintConfig = defineConfig([
     ".wrangler/**",
     "outputs/**",
     "work/**",
+    // Pinned upstream source donors (UP0) are study trees, never linted or built.
+    ".upstream/**",
   ]),
 ]);
 

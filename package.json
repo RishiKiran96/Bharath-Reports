@@ -15,24 +15,42 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:test": "bash supabase/tests/run-tests.sh"
+    "db:test": "bash supabase/tests/run-tests.sh",
+    "test:unit": "vitest run",
+    "test:architecture": "node --test tests/architecture/*.test.mjs",
+    "test:all": "npm run typecheck && npm run lint && npm run test:unit && npm run test:architecture && npm test"
   },
   "dependencies": {
+    "@mantine/core": "8.3.18",
+    "@mantine/form": "8.3.18",
+    "@mantine/hooks": "8.3.18",
+    "@mantine/notifications": "8.3.18",
+    "@medplum/fhirtypes": "5.1.31",
+    "@supabase/supabase-js": "2.112.3",
+    "@tabler/icons-react": "3.46.0",
     "drizzle-orm": "0.45.2",
+    "i18next": "26.4.0",
     "next": "16.3.1",
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "react-i18next": "17.0.12"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.2.1",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.2",
+    "@testing-library/user-event": "14.6.5",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.1.0",
     "drizzle-kit": "0.31.10",
     "eslint": "9.39.4",
     "eslint-config-next": "16.3.1",
+    "jsdom": "29.1.1",
     "tailwindcss": "4.2.1",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
   },
   "type": "module",
   "displayName": "Bharath Reports"

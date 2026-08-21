@@ -63,3 +63,7 @@ supabase/.branches/
 
 # Drizzle output is a local drift aid; reviewed Supabase SQL is authoritative
 /drizzle/
+
+# Pinned upstream source donors (UP0). Reproduced by scripts/fetch-upstreams.*;
+# never committed, never deployed.
+/.upstream/

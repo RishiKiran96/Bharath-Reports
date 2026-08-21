@@ -1,0 +1,16 @@
+{
+  "dashboard": "డాష్‌బోర్డ్",
+  "family": "కుటుంబం",
+  "addRecord": "రికార్డు జోడించు",
+  "search": "శోధన",
+  "export": "ఎగుమతి",
+  "help": "సహాయం",
+  "settings": "సెట్టింగులు",
+  "logout": "లాగ్ అవుట్",
+  "language": "భాష",
+  "section": {
+    "records": "రికార్డులు",
+    "account": "ఖాతా"
+  },
+  "backToDashboard": "డాష్‌బోర్డ్‌కు తిరిగి"
+}

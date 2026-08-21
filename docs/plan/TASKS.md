@@ -13,8 +13,8 @@ Status: `NEXT` · `TODO` · `ACTIVE` · `REVIEW` · `BLOCKED-HUMAN` · `DONE` ·
 | CF1 | SUPERSEDED | OpenNext/Workers spike (`8f8313e`, audit-only, never merge) | DeepSeek V4 Pro | P0 | — |
 | V1 | DONE | Standard Next/Vercel static+CSR runtime; `bom1` sanitized health, headers, env example, tests | GPT-5.6 Luna + Sol review | P1 | A |
 | DB1 | REVIEW | Supabase migration, typed mirror, deny-by-default RLS; clean local reset + 114 pgTAP assertions + PostgREST JWT/invite probes pass; hosted-dev compatibility still gated | DeepSeek draft + GPT-5.6 Terra/Luna/Sol | P1 | A |
-| UP0 | NEXT | Reproducible pinned shallow/sparse clones for MediKeep, Health Samurai PHR, Medplum, ABDM fixtures; `.upstream/` ignore; fetch script; license verification; notices/source registry/adaptation log | Provenance subagent + orchestrator review | V1 | A |
-| UP1 | TODO | Authenticated client-only compatibility baseline: pinned Supabase/Mantine/i18n/FHIR/test dependencies, brand theme, minimal reused shell primitives, architecture guardrails | UI foundation subagent + separate boundary review | UP0, V1 | A |
+| UP0 | DONE | Reproducible pinned shallow/sparse clones for MediKeep, Health Samurai PHR, Medplum, ABDM fixtures; `.upstream/` ignore; fetch script; license verification; notices/source registry/adaptation log | Provenance subagent + orchestrator review | V1 | A |
+| UP1 | DONE | Authenticated client-only compatibility baseline: pinned Supabase/Mantine/i18n/FHIR/test dependencies, brand theme, minimal reused shell primitives, architecture guardrails | UI foundation subagent + separate boundary review | UP0, V1 | A |
 | SEC1 | SUPERSEDED | Cloudflare-oriented threat model baseline | Kimi K3 | P0 | — |
 | SEC2 | DONE | Adapt threat model/gates for Vercel previews, DPA sensitive-data boundary, logs, GitHub, env isolation | GPT-5.6 Luna + Sol review | SEC1, P1 | A/B/C |
 | H1 | BLOCKED-HUMAN | Vercel Pro account/2FA/spend controls/selected-repo access; wait to import | Founder | checklist §3 | A |

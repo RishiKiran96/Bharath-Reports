@@ -1,0 +1,16 @@
+{
+  "dashboard": "Dashboard",
+  "family": "Family",
+  "addRecord": "Add record",
+  "search": "Search",
+  "export": "Export",
+  "help": "Help",
+  "settings": "Settings",
+  "logout": "Log out",
+  "language": "Language",
+  "section": {
+    "records": "Records",
+    "account": "Account"
+  },
+  "backToDashboard": "Back to dashboard"
+}
