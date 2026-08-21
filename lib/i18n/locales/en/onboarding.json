@@ -1,0 +1,19 @@
+{
+  "title": "Set up your account",
+  "stepLanguage": "Language",
+  "stepConsent": "Consent",
+  "stepProfile": "Your profile",
+  "languageHelp": "Choose the language you are most comfortable with. You can change it anytime in Settings.",
+  "acceptLabel": "I have read and agree to the above",
+  "familyName": "Family name",
+  "familyNameHint": "A label for your family's records, e.g. your surname.",
+  "familyNamePlaceholder": "e.g. Sharma family",
+  "yourName": "Your name",
+  "dateOfBirth": "Date of birth",
+  "sex": "Sex",
+  "bloodGroup": "Blood group",
+  "profileNote": "Only your name is required. Everything else is optional and can be updated later.",
+  "finish": "Finish setup",
+  "nameInvalid": "Enter a name (2–120 characters)",
+  "familyNameInvalid": "Enter a family name (1–120 characters)"
+}

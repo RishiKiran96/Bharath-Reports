@@ -30,12 +30,12 @@ Status: `NEXT` · `TODO` · `ACTIVE` · `REVIEW` · `BLOCKED-HUMAN` · `DONE` ·
 | DB3 | TODO | Independent adversarial review of policies/functions/grants; fix and rerun | Separate Pro/Kimi | DB2 | A |
 | DNS1 | BLOCKED-HUMAN | Add exact Vercel-provided `app` DNS record in Wix; no NS/apex edits | Founder | VE2 | A |
 | VE3 | TODO | Verify `app` DNS/TLS, apex isolation, Vercel cache/log/rollback smoke | Orchestrator | DNS1 | A |
-| AU1 | TODO | Browser Supabase client/session and typed data modules, CSR app shell/logout; no Vercel medical SSR/middleware; no upstream auth/backend | DeepSeek V4 Pro | INT1, UP1 | A |
-| AU2 | TODO | Invite allowlist + CAPTCHA + rate limits + generic responses + dev-OTP dual kill | DeepSeek V4 Pro | AU1, DB3 | A/B |
-| AU3 | TODO | MSG91 Send SMS Hook, signed verification, DLT mapping, tests | DeepSeek V4 Pro | AU2, H3 | B |
-| ON1 | TODO | Privileged self/family bootstrap + versioned consent API/RPC | DeepSeek V4 Pro | AU1, DB3 | B |
+| AU1 | DONE | Browser Supabase client/session and typed data modules, CSR app shell/logout; no Vercel medical SSR/middleware; no upstream auth/backend | DeepSeek V4 Pro | INT1, UP1 | A |
+| AU2 | DONE | Invite allowlist + CAPTCHA + rate limits + generic responses + dev-OTP dual kill | DeepSeek V4 Pro | AU1, DB3 | A/B |
+| AU3 | REVIEW | MSG91 Send SMS Hook, signed verification, DLT mapping, tests | DeepSeek V4 Pro | AU2, H3 | B |
+| ON1 | DONE | Privileged self/family bootstrap + versioned consent API/RPC | DeepSeek V4 Pro | AU1, DB3 | B |
 | DS1 | TODO | Bharath Reports mobile design system and route contract using the accepted MediKeep/Health Samurai shell donors; EN/TE/KN namespace contract | Kimi K3 | UP1 | B |
-| UI1 | TODO | Blue Arrow-native phone/OTP + consent/language/self onboarding; adapt donor patient/intake UI only | DeepSeek V4 Flash | AU2, ON1, DS1 | B |
+| UI1 | DONE | Blue Arrow-native phone/OTP + consent/language/self onboarding; adapt donor patient/intake UI only | DeepSeek V4 Flash | AU2, ON1, DS1 | B |
 | VF1 | TODO | Adapt donor dashboard/person selector/chart into family dashboard + person permissions slice through Blue Arrow data modules | DeepSeek V4 Flash | ON1, DS1, UP1 | B |
 | VF2 | TODO | Adapt MediKeep lab components into reports CRUD/multi-results + timeline/search; exclude uploads/OCR/interpretation | DeepSeek V4 Flash | VF1 | B |
 | VF3 | TODO | Adapt Health Samurai generic health section and MediKeep cards/forms into derived summary/allergy/condition/medication/emergency-contact slice | DeepSeek V4 Flash | VF1 | B |

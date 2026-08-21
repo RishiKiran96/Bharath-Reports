@@ -9,6 +9,22 @@
     "denied": "You do not have access to this.",
     "reauthenticate": "For your security, please verify it is you again."
   },
+  "errors": {
+    "otpGenericSent": "If this number can sign in, a verification code has been sent by SMS.",
+    "otpGenericFailed": "That code did not work. Check the SMS and try again.",
+    "network": "Could not reach the server. Check your connection and try again.",
+    "denied": "You do not have permission to do that.",
+    "notFound": "This record does not exist.",
+    "alreadyExists": "This already exists.",
+    "invalidInput": "Some details were not valid. Please check and try again.",
+    "rateLimited": "Too many attempts. Please wait a moment and try again.",
+    "unknown": "Something went wrong. Please try again.",
+    "authRequired": "Please sign in again.",
+    "deletionInProgress": "Your account deletion is in progress.",
+    "reauthenticate": "For your security, please verify it is you again.",
+    "otpFailed": "That code did not work. Check the SMS and try again.",
+    "otpExpired": "That code has expired. Please request a new one."
+  },
   "actions": {
     "add": "Add",
     "save": "Save",
