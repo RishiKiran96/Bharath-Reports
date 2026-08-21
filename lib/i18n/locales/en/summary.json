@@ -1,0 +1,35 @@
+{
+  "title": "Health summary",
+  "subtitle": "Key health details for this family member.",
+  "bloodGroup": "Blood group",
+  "addMedication": "Add medication",
+  "addCondition": "Add condition",
+  "addAllergy": "Add allergy",
+  "medications": "Medicines",
+  "conditions": "Conditions",
+  "allergies": "Allergies",
+  "active": "Active",
+  "resolved": "Resolved",
+  "noneYet": "None listed yet",
+  "form": {
+    "name": "Name",
+    "dosage": "Dosage",
+    "frequency": "Frequency",
+    "startedOn": "Started on",
+    "endedOn": "Ended on",
+    "active": "Currently taking",
+    "diagnosedOn": "Diagnosed on",
+    "status": "Status",
+    "reaction": "Reaction",
+    "severity": "Severity",
+    "notedOn": "Noted on",
+    "notes": "Notes",
+    "save": "Save",
+    "nameRequired": "Enter a name"
+  },
+  "severity": {
+    "mild": "Mild",
+    "moderate": "Moderate",
+    "severe": "Severe"
+  }
+}

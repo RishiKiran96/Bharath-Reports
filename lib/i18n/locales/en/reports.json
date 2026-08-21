@@ -1,0 +1,45 @@
+{
+  "add": "Add report",
+  "timelineTitle": "Timeline",
+  "summaryTab": "Summary",
+  "searchTab": "Search",
+  "form": {
+    "title": "Report title",
+    "titleHint": "e.g. Annual blood work, Lipid profile",
+    "date": "Report date",
+    "lab": "Lab / clinic (optional)",
+    "notes": "Notes (optional)",
+    "resultListTitle": "Test results",
+    "resultListHint": "Add one or more test results that were reported together.",
+    "addResult": "Add a test result",
+    "testName": "Test name",
+    "resultValue": "Result",
+    "unit": "Unit",
+    "referenceRange": "Reference range",
+    "flag": "Flag",
+    "save": "Save report",
+    "testNameRequired": "Enter a test name",
+    "resultRequired": "Enter a result",
+    "titleRequired": "Enter a report title"
+  },
+  "card": {
+    "viewReport": "View report",
+    "resultCount": "{{count}} results",
+    "noResults": "No results",
+    "backToPerson": "Back to timeline"
+  },
+  "detail": {
+    "title": "Report details",
+    "deleteTitle": "Delete report?",
+    "deleteBody": "This deletes the report and all of its test results. This cannot be undone.",
+    "editTitle": "Edit report"
+  },
+  "flag": {
+    "normal": "Normal",
+    "high": "High",
+    "low": "Low",
+    "abnormal": "Abnormal"
+  },
+  "deletePersonTitle": "Delete this family member?",
+  "deletePersonBody": "All reports, results, medicines, conditions and allergies for this person will be deleted. This cannot be undone."
+}

@@ -34,11 +34,11 @@ Status: `NEXT` · `TODO` · `ACTIVE` · `REVIEW` · `BLOCKED-HUMAN` · `DONE` ·
 | AU2 | DONE | Invite allowlist + CAPTCHA + rate limits + generic responses + dev-OTP dual kill | DeepSeek V4 Pro | AU1, DB3 | A/B |
 | AU3 | REVIEW | MSG91 Send SMS Hook, signed verification, DLT mapping, tests | DeepSeek V4 Pro | AU2, H3 | B |
 | ON1 | DONE | Privileged self/family bootstrap + versioned consent API/RPC | DeepSeek V4 Pro | AU1, DB3 | B |
-| DS1 | TODO | Bharath Reports mobile design system and route contract using the accepted MediKeep/Health Samurai shell donors; EN/TE/KN namespace contract | Kimi K3 | UP1 | B |
+| DS1 | DONE | Bharath Reports mobile design system and route contract using the accepted MediKeep/Health Samurai shell donors; EN/TE/KN namespace contract | Kimi K3 | UP1 | B |
 | UI1 | DONE | Blue Arrow-native phone/OTP + consent/language/self onboarding; adapt donor patient/intake UI only | DeepSeek V4 Flash | AU2, ON1, DS1 | B |
-| VF1 | TODO | Adapt donor dashboard/person selector/chart into family dashboard + person permissions slice through Blue Arrow data modules | DeepSeek V4 Flash | ON1, DS1, UP1 | B |
-| VF2 | TODO | Adapt MediKeep lab components into reports CRUD/multi-results + timeline/search; exclude uploads/OCR/interpretation | DeepSeek V4 Flash | VF1 | B |
-| VF3 | TODO | Adapt Health Samurai generic health section and MediKeep cards/forms into derived summary/allergy/condition/medication/emergency-contact slice | DeepSeek V4 Flash | VF1 | B |
+| VF1 | DONE | Adapt donor dashboard/person selector/chart into family dashboard + person permissions slice through Blue Arrow data modules | DeepSeek V4 Flash | ON1, DS1, UP1 | B |
+| VF2 | DONE | Adapt MediKeep lab components into reports CRUD/multi-results + timeline/search; exclude uploads/OCR/interpretation | DeepSeek V4 Flash | VF1 | B |
+| VF3 | DONE | Adapt Health Samurai generic health section and MediKeep cards/forms into derived summary/allergy/condition/medication/emergency-contact slice | DeepSeek V4 Flash | VF1 | B |
 | VF4 | TODO | Blue Arrow-native adult authorization + child guardian grant/revoke; donor sharing UI is reference only | DeepSeek V4 Pro | AU3, VF1 | B |
 | VF5 | TODO | Adapt MediKeep export/report-selection/print UI; browser-only JSON/CSV/print + Blue Arrow deletion + recent-auth enforcement | DeepSeek V4 Pro | VF2, VF3, AU3 | B |
 | VF6 | TODO | Feedback/help with PII-free notification | DeepSeek V4 Flash | AU1, DS1 | B |
