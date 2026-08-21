@@ -9,10 +9,16 @@ import { initReactI18next } from "react-i18next";
 
 import enCommon from "./locales/en/common.json";
 import enNav from "./locales/en/nav.json";
+import enAuth from "./locales/en/auth.json";
+import enOnboarding from "./locales/en/onboarding.json";
 import teCommon from "./locales/te/common.json";
 import teNav from "./locales/te/nav.json";
+import teAuth from "./locales/te/auth.json";
+import teOnboarding from "./locales/te/onboarding.json";
 import knCommon from "./locales/kn/common.json";
 import knNav from "./locales/kn/nav.json";
+import knAuth from "./locales/kn/auth.json";
+import knOnboarding from "./locales/kn/onboarding.json";
 
 export const SUPPORTED_LANGUAGES = ["en", "te", "kn"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
@@ -31,9 +37,9 @@ export function initI18n(): typeof i18next {
   if (!i18next.isInitialized) {
     void i18next.use(initReactI18next).init({
       resources: {
-        en: { common: enCommon, nav: enNav },
-        te: { common: teCommon, nav: teNav },
-        kn: { common: knCommon, nav: knNav },
+        en: { common: enCommon, nav: enNav, auth: enAuth, onboarding: enOnboarding },
+        te: { common: teCommon, nav: teNav, auth: teAuth, onboarding: teOnboarding },
+        kn: { common: knCommon, nav: knNav, auth: knAuth, onboarding: knOnboarding },
       },
       lng: DEFAULT_LANGUAGE,
       fallbackLng: "en",

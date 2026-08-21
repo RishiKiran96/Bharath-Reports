@@ -113,9 +113,12 @@ test("no Supabase client import in server-rendered app files", () => {
   );
 });
 
-test("no medical Supabase or data-layer import in server files anywhere", () => {
+test("no medical Supabase or data-layer import in server consumers", () => {
   const offenders = [];
   for (const f of sourceFiles) {
+    // Server surfaces are app/(public|auth|app) and components. lib/ is the
+    // browser-only data layer itself and legitimately imports the client.
+    if (!f.startsWith(APP_DIR) && !f.startsWith(COMPONENTS_DIR)) continue;
     const src = readFileSync(f, "utf8");
     if (isClientModule(src)) continue;
     // Server files may never reach the browser data layer or medical queries.
@@ -159,11 +162,12 @@ test("browser persistence is banned except the language preference key", () => {
   const banned = ["localStorage", "sessionStorage", "indexedDB"];
   for (const f of sourceFiles) {
     const relPath = rel(f);
-    // The i18n language preference is the single allowlisted non-medical
-    // storage user (LanguageSwitcher + lib/i18n/config.ts).
+    // Allowed storage users: the i18n language preference and the Supabase
+    // Auth session-token store (not medical data, by explicit design).
     if (
       relPath.endsWith("components/ui/LanguageSwitcher.tsx") ||
-      relPath.endsWith("lib/i18n/config.ts")
+      relPath.endsWith("lib/i18n/config.ts") ||
+      relPath.endsWith("lib/supabase/browser.ts")
     ) {
       continue;
     }

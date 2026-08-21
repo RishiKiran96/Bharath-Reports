@@ -35,19 +35,30 @@ function readStoredLanguage(): SupportedLanguage {
   return DEFAULT_LANGUAGE;
 }
 
-export default function LanguageSwitcher(props: Omit<SegmentedControlProps, "value" | "data" | "onChange">) {
+export interface LanguageSwitcherProps
+  extends Omit<SegmentedControlProps, "value" | "data" | "onChange"> {
+  /** Controlled value (defaults to internal state synced with storage). */
+  value?: SupportedLanguage;
+  /** Controlled change callback (receives the new language value). */
+  onChange?: (value: string) => void;
+}
+
+export default function LanguageSwitcher(props: LanguageSwitcherProps) {
   const { i18n } = useTranslation();
-  const [value, setValue] = useState<SupportedLanguage>(readStoredLanguage);
+  const [internal, setInternal] = useState<SupportedLanguage>(readStoredLanguage);
+  const controlled = props.value !== undefined;
+  const value = controlled ? props.value : internal;
 
   const handleChange = (next: string) => {
     if (!isSupportedLanguage(next)) return;
-    setValue(next);
+    if (!controlled) setInternal(next);
     void i18n.changeLanguage(next);
     try {
       window.localStorage.setItem(LANGUAGE_STORAGE_KEY, next);
     } catch {
       // Storage can be unavailable (private mode); language simply stays in memory.
     }
+    props.onChange?.(next);
   };
 
   return (
