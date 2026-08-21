@@ -1,6 +1,6 @@
 # Bharath Reports V1 — production master plan
 
-> **Status:** Accepted architecture; execution in progress · **Date:** 2026-08-20
+> **Status:** Accepted architecture; upstream-reuse wave is the next product move · **Date:** 2026-08-21
 > **Founder:** Rishi Kiran · **Orchestrator:** GPT-5.6 Sol · **Codename:** Blue Arrow
 
 ## 1. Goal and launch posture
@@ -61,6 +61,19 @@ User browser ── publishable key + user JWT ──► Supabase Data API / rev
 
 Images/PDFs, OCR, AI, ABHA, doctor accounts, public share links, payments, diagnosis/treatment recommendations, and open registration before the invited pilot exits.
 
+## 3.1 Accepted upstream-reuse strategy
+
+The binding implementation plan is `docs/plan/UPSTREAM-REUSE-PLAN.md`. The project will not fork a clinic EHR or replace the existing Supabase foundation. It will:
+
+- clone exact, pinned, gitignored source snapshots of MediKeep, Health Samurai PHR, Medplum, and the Nirmitee ABDM FHIR examples;
+- adapt MediKeep's Mantine PHR shell, forms, cards, report entry, search, export, responsive and test patterns;
+- adapt Health Samurai's family/patient chart, generic health CRUD, summary composition, questionnaire flow, and FHIR resource usage;
+- consume pinned Medplum FHIR TypeScript packages instead of building or copying a FHIR type system;
+- retain ABDM bundles as deferred synthetic interoperability fixtures, without adding ABHA/ABDM runtime scope to V1;
+- keep Supabase Auth, the existing schema/RLS/RPCs, browser-only medical data path, consent/deletion logic, and Blue Arrow security tests authoritative.
+
+Every copied or substantially adapted file requires provenance and license tracking. Upstream authentication, backends, migrations, server routes, storage, OCR, AI, clinician/admin workflows, and authorization checks are excluded. The exact repository pins, donor paths, target paths, reuse classes, subagent contract, and acceptance gates live in the reuse plan.
+
 ## 4. Security invariants
 
 - Every exposed user table has deny-by-default RLS before reachability.
@@ -109,12 +122,24 @@ Each task uses an isolated Git worktree and fresh-context agent. GPT-5.6 Sol wri
 
 The completed Cloudflare runtime commit `8f8313e` on `agent/cf-runtime` is audit-only and must not be merged under this decision.
 
-### Wave 0 — active in parallel
+### Wave 0 — foundation complete/review
 
-- Standard Next.js Vercel runtime conversion.
-- Supabase schema/RLS migration and isolation test foundation.
-- Vercel-adapted threat model and launch gates.
+- Standard Next.js Vercel runtime conversion is complete.
+- Supabase schema/RLS migration and isolation test foundation is in review; local pgTAP and PostgREST probes pass, while hosted-development compatibility and independent review remain required.
+- Vercel-adapted threat model and launch gates are complete.
 - Founder creates Supabase/Vercel accounts and starts DLT/MSG91.
+
+### Wave R — immediate next product move: pinned upstream acquisition and reuse
+
+Execute `UP0` then `UP1` from `docs/plan/TASKS.md` before feature UI implementation:
+
+- create reproducible shallow/sparse clones at the exact accepted commits under gitignored `.upstream/`;
+- add third-party notices, upstream inventory, and per-file adaptation tracking;
+- prove the Mantine 8.3.18 + Next.js client-only compatibility baseline;
+- add the browser-only Supabase data boundary and architecture tests;
+- then build each V1 vertical slice by adapting the exact donor paths in `docs/plan/UPSTREAM-REUSE-PLAN.md`.
+
+Human-blocked Vercel/Supabase/DLT setup may continue in parallel, but no feature agent may bypass `UP0` provenance or the `UP1` client/security boundary.
 
 ### Wave 1 — synthetic infrastructure production
 
@@ -124,16 +149,16 @@ The completed Cloudflare runtime commit `8f8313e` on `agent/cf-runtime` is audit
 - Apply migrations to development, run isolation/advisor tests, independently review, then apply to production synthetic-only.
 - Attach `app.bharathreports.com` with the exact Vercel-provided Wix record and verify TLS. Apex remains untouched.
 
-### Wave 2 — auth and onboarding
+### Wave 2 — auth and onboarding through the reuse boundary
 
 - Browser Supabase client/session handling and client-side route UX; RLS remains authorization. No medical SSR or Vercel auth middleware.
 - Invite allowlist, supported CAPTCHA, Auth limits, and fixed-OTP dual kill.
 - MSG91 Send SMS Hook and carrier test when DLT is approved.
 - Consent/language/self-profile onboarding with reviewed privileged bootstrap.
 
-### Wave 3 — product vertical slices
+### Wave 3 — upstream-assisted product vertical slices
 
-Build complete slices: dashboard/family; reports/timeline; summary/search; adult/child authorization; export/deletion; feedback/help; i18n/a11y/PWA shell.
+Build complete slices in the order and from the donor paths defined in `docs/plan/UPSTREAM-REUSE-PLAN.md`: dashboard/family; reports/timeline; summary/search; adult/child authorization; export/deletion; feedback/help; i18n/a11y/PWA shell; client-side FHIR export. Upstream code never overrides the Blue Arrow schema, RLS, scope, or medical-data boundary.
 
 ### Wave 4 — real-data gate and pilot
 
@@ -157,4 +182,4 @@ The browser connects directly to Supabase Mumbai for health data; Vercel serves 
 
 ## 10. Definition of done
 
-Task dependencies live in `docs/plan/TASKS.md`. Security state is determined by `docs/production/LAUNCH-GATES.md`; a successful Vercel deployment alone is not permission to collect real health data.
+Task dependencies live in `docs/plan/TASKS.md`. Source acquisition and feature reuse are governed by `docs/plan/UPSTREAM-REUSE-PLAN.md`. Security state is determined by `docs/production/LAUNCH-GATES.md`; a successful Vercel deployment alone is not permission to collect real health data.

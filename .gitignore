@@ -56,3 +56,10 @@ hallmark/
 # coming-soon review artifacts (only index.html ships)
 coming-soon/measure.cjs
 coming-soon/preview-*.png
+
+# Supabase CLI local/link state; no cloud project ref belongs in Git
+supabase/.temp/
+supabase/.branches/
+
+# Drizzle output is a local drift aid; reviewed Supabase SQL is authoritative
+/drizzle/

@@ -1,0 +1,9 @@
+-- =============================================================================
+-- Local seed intentionally empty.
+--
+-- Supabase Auth identities must be created through the supported Auth API, not
+-- by a general seed that inserts directly into the protected auth schema.
+-- The pgTAP files under supabase/tests/database create transaction-scoped
+-- synthetic fixtures for isolation tests. A separate Auth-API demo seeder may
+-- be added with the onboarding slice; it must refuse linked production.
+-- =============================================================================

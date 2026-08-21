@@ -2,7 +2,7 @@
 
 > **Codename:** Project Blue Arrow
 > **Public brand:** Bharath Reports
-> **Status:** Pre-launch. Brand, domain, design and launch plan settled; only a static landing-page prototype exists so far (no backend).
+> **Status:** Pre-launch. Brand/domain/runtime decisions are settled; the static landing page and a local Supabase schema/RLS foundation exist, while authentication and product flows are not yet implemented. The binding next product move is `UP0` in the upstream reuse plan.
 > **Owner/founder:** Rishi Kiran (resident doctor), Vijayawada, Andhra Pradesh, India
 > **This document synthesises 9 ChatGPT/Codex working sessions.** Full raw transcripts are in `output/chatgpt-shares/`.
 >
@@ -16,7 +16,7 @@ Bharath Reports is a mobile-first, personal + family health-record platform for 
 The product promise is **"text records free; report images never required"** — users type in lab values,
 prescriptions and notes, and manage profiles for themselves, children and elderly parents under one
 account. The internal codename is **Blue Arrow**. The `.com` domain is owned and verified. A
-plum–mauve brand system and a one-page landing prototype are done. The current plan is an invitation-only
+plum–mauve brand system, a one-page landing prototype, and a locally tested Supabase schema/RLS foundation are done. The current plan is an invitation-only
 30–50-person pilot in Vijayawada built on Vercel Next.js (Mumbai `bom1`) + Supabase Pro (Mumbai), with
 OTP login via MSG91/DLT. Production infrastructure starts with synthetic data only.
 
@@ -169,7 +169,7 @@ on-device OCR is a strong differentiator (image never reaches the server).
   selling of health data.
 
 ### CERT-In
-- Qualifying entities must retain ICT system logs **180 days within India**. Log security events, never medical values.
+- Obtain current Indian counsel/operations advice before asserting incident-reporting, log-retention, or India-residency duties. Log security events without medical values; the database audit ledger is not itself a compliance log.
 
 ### Trademark
 - Search cleared: **no exact "BHARATH REPORTS" in Class 42**; 44 phonetic results, none confusingly close.
@@ -277,7 +277,15 @@ Pause immediately if consent provenance is uncertain or complaints rise.
 
 ---
 
-## 10. Open-source research (from GitHub scan)
+## 10. Open-source reuse decision (binding 2026-08-21)
+
+The executable authority is [`docs/plan/UPSTREAM-REUSE-PLAN.md`](docs/plan/UPSTREAM-REUSE-PLAN.md). It pins MediKeep `0638d50e…` (Apache-2.0), Health Samurai PHR `b2f88ca3…` (MIT), Medplum `b29db2f4…` / packages `5.1.31` (Apache-2.0), and the Nirmitee ABDM examples `3bb42ccf…` (MIT). It defines sparse-clone paths, exact Bharath Reports targets, reuse classifications, exclusions, subagent prompts, provenance, tests, and acceptance gates.
+
+The binding decision is to keep Next.js + Supabase Auth/RLS and reuse the maximum compatible frontend/domain code behind Blue Arrow's typed browser data layer. MediKeep is the primary UI/form/report/export donor; Health Samurai supplies patient-chart, generic health CRUD, summary and FHIR structure; Medplum supplies maintained FHIR types; ABDM examples remain deferred synthetic fixtures. Every copied/adapted file requires an adaptation-log entry and retained notice.
+
+Upstream authentication, backends, migrations, server routes, permission checks, storage, logging, uploads/OCR, AI, clinician/admin workflows, and other out-of-scope features are prohibited. Fasten, OpenEMR, OpenMRS/Bahmni, CDAC MyHealthRecord, and HealthLog are not implementation donors because of archive status, licensing, institutional scope, or stack mismatch.
+
+### Superseded broad GitHub scan (historical context only)
 
 | Rank | Project | Fit | Notes |
 |---|---|---:|---|
@@ -303,20 +311,23 @@ Paperless/Papra, AI interpretation, US lab parsers, treatment planning.
 
 ## 11. Current repo state
 
-- **What exists:** a responsive one-page **landing-page prototype** (Next.js) with the plum–mauve brand,
-  a health-card preview, family sections, mobile nav, and a visual OTP login dialog (no backend).
+- **What exists:** a responsive one-page **landing-page prototype** (Next.js) plus the authoritative local Supabase SQL foundation: tables, fixed-search-path helpers/RPCs, triggers, FORCE RLS, least-privilege grants, typed Drizzle mirror, and multi-user isolation/HTTP claim tests. No cloud project is linked and product authentication/UI flows are not live.
 - **Key files:**
   - `app/page.tsx` — page content, sections, login dialog
   - `app/globals.css` — brand colours/typography (plum palette)
   - `public/bharath-reports-logo.png` / `bharath-reports-mark.png` — logos
+  - `supabase/` — authoritative schema, policies, grants, seed, runbook, and tests
+  - `docs/plan/UPSTREAM-REUSE-PLAN.md` — binding next-move donor/replication plan
   - `bharath-reports-landing.zip` — original archive
   - `output/chatgpt-shares/` — full extracted chat transcripts (`.md` + `.json`) + `index.json`
 - **Run locally:** `npm install && npm run dev`
-- **Not built yet:** backend, DB, OTP delivery, account creation, health-record storage, real login.
+- **Not built yet:** browser Supabase product client, OTP delivery/login, onboarding, authenticated app shell, family/report/summary/search/export/deletion UI, cloud environment, or real-data permission.
 
 ---
 
 ## 12. Recommended launch roadmap
+
+**Project's next engineering move:** execute `UP0`, then `UP1`, before donor-assisted feature work. `UP0` creates reproducible pinned clones and provenance; `UP1` establishes the client-only Mantine/Supabase boundary. The remaining product slices then follow `docs/plan/UPSTREAM-REUSE-PLAN.md` in order.
 
 1. Build and test the synthetic-data PWA (Vercel generated URL + Supabase development project).
 2. Finalise public name + trademark search (done: clear in Class 42).
@@ -330,6 +341,7 @@ Paperless/Papra, AI interpretation, US lab parsers, treatment planning.
 10. Only then consider on-device OCR and paid image storage.
 
 **Immediate next actions** (from the "domain secured" session):
+- Execute `UP0` from `docs/plan/TASKS.md`; this is the next engineering move and precedes donor-code feature work.
 - Enable 2FA, transfer lock, auto-renew + WHOIS privacy on the registrar account; keep invoice.
 - File trademark (or consciously defer — the ₹4,500/₹9,000 assignment fee was the stated reason for deferral).
 - Put up a temporary "Coming soon" page.

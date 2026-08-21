@@ -1,13 +1,6 @@
-import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
-import * as schema from "./schema";
-
-export function getDb() {
-  if (!env.DB) {
-    throw new Error(
-      "Cloudflare D1 binding `DB` is unavailable. Set the `d1` field in .openai/hosting.json to `DB` or let your control plane inject the real binding values before using the database."
-    );
-  }
-
-  return drizzle(env.DB, { schema });
-}
+// Typed table metadata only. Runtime health-data access is browser-to-Supabase
+// through the publishable key, the user's JWT, and PostgreSQL RLS.
+//
+// Do not add a raw PostgreSQL client here and do not import this module into a
+// Vercel server route. Supabase SQL migrations are the schema source of truth.
+export * from "./schema";

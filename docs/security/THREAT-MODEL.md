@@ -50,7 +50,7 @@
 
 1. The Vercel plane serves public/static pages and a client-rendered authenticated shell. The browser uses the publishable/anon key plus its user JWT to call Supabase directly under RLS. Medical data is not sent to Vercel SSR, RSC, Server Actions, route/API handlers, build output, logs, or analytics. Privileged medical operations remain Supabase-side.
 2. Browser and Vercel application code use only the publishable/anon key plus the authenticated user's JWT. **No production service-role key is present in Vercel, its environments, the browser, the repository, or the deployable artifact.**
-3. Authorization is JWT claims evaluated by Supabase RLS, principally `auth.uid()`, including through reviewed RPCs. Do not rely on custom transaction-local identity variables. `security definer` functions are exceptional, narrowly granted, and reviewed.
+3. Authorization uses PostgREST settings derived from a verified Supabase JWT. One canonical helper requires the signed `authenticated` role, rejects anonymous claims, and supplies identity to both RLS and reviewed RPCs. Browser input must never be copied into claim settings, and users receive no direct database connection. `security definer` functions are exceptional, narrowly granted, and reviewed.
 4. Every preview, PR build, and non-production environment uses a separate synthetic-only Supabase project. It receives no production secrets, tokens, records, or service-role key. Preview protection is enabled; sensitive values never appear in preview URLs.
 5. Vercel logs, analytics, build output, and request metadata are treated as potentially public-to-admin and vendor-processed. They contain no health values, OTPs, tokens, or unnecessary PII. Do not put PII in URLs/query strings.
 6. SMS carries only the minimum phone/OTP material needed by MSG91/carriers. ntfy messages carry counts and non-reversible or approved pseudonymous identifiers only.
@@ -65,6 +65,7 @@
 - **Export coercion:** fresh step-up, tenant-scoped Supabase-side export, audit event, no-store handling, and no PII in URL/query parameters.
 - **Support impersonation:** documented identity verification; number change requires old-number verification or a documented cooling period and notification.
 - **Deletion-as-harm:** step-up and confirmation, grace/soft-delete policy, and retained metadata-only audit event.
+- **Stale invitation replay:** tokens are short-lived, phone-bound, revocable by the returned token, deduplicated, and invalidated when the issuing manager loses authority; hosted HTTP tests cover replay and claim mismatch.
 
 ## 5. Ranked threats
 
@@ -73,7 +74,7 @@ Rank reflects the 30–50-user pilot. **Bold P0 items must be closed before real
 | ID | Threat | L | I | Rank | Primary mitigations |
 |---|---|---:|---:|---|---|
 | **T0** | **Medical data enters the Vercel processing plane despite the DPA restriction** | M | Critical | **P0** | Binary architecture test proves public/static pages + client-rendered auth shell, direct browser-to-Supabase RLS access, Supabase-side privileged operations, and no medical SSR/Server Actions/Vercel API payloads/logs/analytics; obtain counsel review before real data and Vercel confirmation if that review requires it |
-| **T1** | **RLS/IDOR cross-tenant read or write** from a policy, table, RPC, or family grant error | M | Critical | **P0** | Default-deny, `ENABLE` + `FORCE ROW LEVEL SECURITY`; policies use JWT/`auth.uid()`; two-user tests cover every table/RPC and grant/revoke path |
+| **T1** | **RLS/IDOR cross-tenant read or write** from a policy, table, RPC, or family grant error | M | Critical | **P0** | Default-deny, `ENABLE` + `FORCE ROW LEVEL SECURITY`; one canonical verified-JWT identity helper; SQL and hosted PostgREST tests cover tables/RPCs, anonymous/forged claims, and grant/revoke paths |
 | **T2** | **Service-role key leakage** into source, Vercel env, bundle, logs, PR build, or browser | M | Critical | **P0** | No production service-role key in Vercel at all; secret scanning; env separation; rotation evidence; controlled Supabase admin plane only |
 | **T3** | **OTP bombing, brute force, enumeration, or provider spend abuse** | H | High | **P0** | App/provider rate limits, CAPTCHA, generic responses, MSG91 cap/alerts, lock/disable controls; verify actual configured Supabase behavior rather than asserting undocumented storage/hash/TTL details |
 | **T4** | **SIM swap or recycled number account takeover** | M | Critical | **P0** | Phone is a revocable identifier; old-number notice, cooling period, step-up, session revocation, and honest residual-risk disclosure |
@@ -91,11 +92,12 @@ Rank reflects the 30–50-user pilot. **Bold P0 items must be closed before real
 | **T16** | **Supply-chain vulnerability or malicious dependency/action** | L | Critical | **P1** | Lockfile/`npm ci`, high-severity scanning, actions pinned by SHA, dependency review, minimal build permissions |
 | **T17** | **Audit/consent, support, or ops channel leaks/tampering** | M | High | **P1** | Append-only metadata-only audit design, no medical values in alerts, capability-protected ntfy topic, support runbook, periodic review |
 | **T18** | **DLT/MSG91 route failure or incident-response failure** | M | High | **P1** | DLT tests before pilot, pause onboarding on failure, severity/runbook rehearsal, notification and key-revocation procedures |
+| **T19** | **Revoked, duplicated, or stale invitation restores access or escalates role** | M | Critical | **P0** | Opaque token revocation, phone/target uniqueness, inviter-authority recheck, invalidation on demotion/removal, expiry purge, and hosted replay/concurrency tests |
 
 ## 6. Required control checklist
 
 - [ ] **Binary architecture test passes:** public/static Next pages + client-rendered authenticated shell; browser-to-Supabase under RLS; privileged medical operations Supabase-side; no medical SSR, RSC/Server Actions, Vercel API payloads, logs, or analytics. Counsel's written boundary review is recorded before real data; separate Vercel confirmation is obtained if counsel or the applicable terms require it.
-- [ ] Supabase tables are default-deny, forced RLS; policies and RPCs use JWT + `auth.uid()`; two-user denial tests pass.
+- [ ] Supabase tables are default-deny and forced RLS; policies/RPCs share the canonical verified-JWT helper; local multi-user pgTAP and hosted PostgREST forged/replay denial tests pass.
 - [ ] No production service-role key exists in Vercel, repo, CI, browser, preview, or artifact. Publishable/anon + user JWT only.
 - [ ] Preview/PR builds target a separate synthetic-only Supabase project and are protected from public access.
 - [ ] GitHub/Vercel admin and production deploy path have phishing-resistant 2FA, protected `main`, least privilege, and recorded production provenance.

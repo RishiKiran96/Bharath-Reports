@@ -28,7 +28,7 @@ headers, and home rendering, then always stops the process. It does not use prod
 ## Vercel runtime
 
 - This is a standard Next.js app: `next dev`, `next build`, and `next start`.
-- `vercel.json` sets Node Function deployment region `bom1` (Mumbai), colocated with Supabase Mumbai.
+- `vercel.json` sets sanitized Node Functions to `bom1` (Mumbai). Medical traffic bypasses Vercel and goes browser-to-Supabase.
 - Connect the private GitHub repository to Vercel. Production deploys from `main`; previews are
   synthetic-only and must use a separate non-production Supabase project.
 - Vercel hosts public/static marketing pages and a client-rendered authenticated app shell only.
@@ -52,13 +52,27 @@ Official Vercel references checked for this setup:
 [Pro plan](https://vercel.com/docs/plans/pro-plan), and
 [Data Processing Addendum](https://vercel.com/legal/dpa).
 
+## Supabase database foundation
+
+- [`supabase/README.md`](./supabase/README.md) documents the schema, trust boundary, privileged RPCs, deletion flow, and known real-data blockers.
+- `supabase/migrations/` is the only deployable schema source: five ordered PostgreSQL migrations with FORCE RLS, explicit grants, metadata-only audit triggers, and separate private/outreach schemas.
+- `supabase/tests/` contains a multi-user/two-family denial suite. On a local, **unlinked** Supabase stack it currently passes 114 pgTAP assertions plus real PostgREST probes for signed/anonymous/wrong-role claims, phone mismatch, acceptance, and replay:
+
+  ```bash
+  npm run db:test
+  ```
+
+- `db/schema.ts` is a typed Drizzle mirror only; it has no runtime database client and must never apply migrations.
+- No migration has been linked or pushed to a cloud project. Adult consent/withdrawal, age-18 handoff, and owner-deletion impact remain explicit Gate-B blockers before real health data.
+
 ## Source layout
 
 - `app/page.tsx` and `app/globals.css` — preserved landing-page content and styling
 - `app/api/health/route.ts` — sanitized, no-store health check
 - `next.config.ts` — central security headers and no-store rules for `/api/*` and `/app/*`
 - `public/` — supplied logo and public assets
-- `db/`, `drizzle.config.ts`, and Drizzle dependencies — reserved for the parallel Supabase foundation work; the frontend TypeScript boundary excludes `db/` until that branch lands
+- `supabase/` — authoritative SQL migrations, local config, runbook, and pgTAP tests
+- `db/` + `drizzle.config.ts` — typed schema mirror and local drift aid only
 - `coming-soon/` — static apex rollback page for the existing VPS
 
 ## VPS rollback path (legacy)
