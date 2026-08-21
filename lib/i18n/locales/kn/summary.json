@@ -1,0 +1,35 @@
+{
+  "title": "ಆರೋಗ್ಯ ಸಾರಾಂಶ",
+  "subtitle": "ಈ ಕುಟುಂಬ ಸದಸ್ಯರ ಪ್ರಮುಖ ಆರೋಗ್ಯ ವಿವರಗಳು.",
+  "bloodGroup": "ರಕ್ತದ ಗುಂಪು",
+  "addMedication": "ಔಷಧಿ ಸೇರಿಸಿ",
+  "addCondition": "ಪರಿಸ್ಥಿತಿ ಸೇರಿಸಿ",
+  "addAllergy": "ಅಲರ್ಜಿ ಸೇರಿಸಿ",
+  "medications": "ಔಷಧಿಗಳು",
+  "conditions": "ಪರಿಸ್ಥಿತಿಗಳು",
+  "allergies": "ಅಲರ್ಜಿಗಳು",
+  "active": "ಸಕ್ರಿಯ",
+  "resolved": "ಪರಿಹರಿಸಲಾಗಿದೆ",
+  "noneYet": "ಇನ್ನೂ ಪಟ್ಟಿ ಮಾಡಿಲ್ಲ",
+  "form": {
+    "name": "ಹೆಸರು",
+    "dosage": "ಡೋಸೇಜ್",
+    "frequency": "ಆವರ್ತನ",
+    "startedOn": "ಪ್ರಾರಂಭ ದಿನಾಂಕ",
+    "endedOn": "ಮುಕ್ತಾಯ ದಿನಾಂಕ",
+    "active": "ಪ್ರಸ್ತುತ ತೆಗೆದುಕೊಳ್ಳುತ್ತಿದ್ದಾರೆ",
+    "diagnosedOn": "ಪತ್ತೆ ದಿನಾಂಕ",
+    "status": "ಸ್ಥಿತಿ",
+    "reaction": "ಪ್ರತಿಕ್ರಿಯೆ",
+    "severity": "ತೀವ್ರತೆ",
+    "notedOn": "ನಮೂದಿಸಿದ ದಿನಾಂಕ",
+    "notes": "ಟಿಪ್ಪಣಿಗಳು",
+    "save": "ಉಳಿಸಿ",
+    "nameRequired": "ಹೆಸರು ನಮೂದಿಸಿ"
+  },
+  "severity": {
+    "mild": "ಸೌಮ್ಯ",
+    "moderate": "ಮಧ್ಯಮ",
+    "severe": "ತೀವ್ರ"
+  }
+}

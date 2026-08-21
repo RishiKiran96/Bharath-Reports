@@ -1,0 +1,40 @@
+{
+  "ageYears": "{{age}} yrs",
+  "childAccount": "Child",
+  "addMember": "Add family member",
+  "addMemberHint": "Child or adult",
+  "dashboardTitle": "Family health",
+  "dashboardSubtitle": "Choose a family member to open their records.",
+  "noMembers": "No family members yet",
+  "noMembersHint": "Add yourself or a family member to get started.",
+  "addSelf": "Add myself",
+  "addChild": "Add child",
+  "addAdult": "Add adult",
+  "personNotFound": "This family member does not exist or you do not have access.",
+  "viewProfile": "Open",
+  "relationship": {
+    "self": "Myself",
+    "spouse": "Spouse",
+    "parent": "Parent",
+    "child": "Child",
+    "sibling": "Sibling",
+    "grandparent": "Grandparent",
+    "other": "Other"
+  },
+  "form": {
+    "displayName": "Full name",
+    "relationship": "Relationship to you",
+    "dateOfBirth": "Date of birth",
+    "sex": "Sex",
+    "bloodGroup": "Blood group",
+    "sexHint": "Optional.",
+    "dobHint": "Optional. Needed to work out age and adult status.",
+    "childNote": "Children are managed by you as their guardian. A guardian declaration will be recorded.",
+    "adultNote": "Adding an adult creates their profile only. Sharing an adult's records with you requires that adult's approval (OTP) — we will not silently share their data.",
+    "adultPhone": "Adult's mobile number (optional)",
+    "adultPhoneHint": "Used to send an approval link to this adult after the profile is created.",
+    "childConfirmLabel": "I am this child's parent or legal guardian.",
+    "save": "Save member",
+    "nameInvalid": "Enter a name (2–120 characters)"
+  }
+}
