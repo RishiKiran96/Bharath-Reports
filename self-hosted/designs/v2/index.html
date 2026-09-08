@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Bharath Reports — personal health records for Indian families</title>
+  <meta name="description" content="Bharath Reports keeps lab values, prescriptions, allergies and notes in one calm, organised place — by date and by person." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="page">
+      <div class="masthead-top">
+        <span data-i18n="top-line">Personal health records · India</span>
+        <div class="masthead-tools">
+          <span class="tag" data-i18n="tag-prototype">Prototype</span>
+          <select id="lang-select" class="lang-select" aria-label="Language">
+            <option value="en">English</option>
+            <option value="te">తెలుగు</option>
+            <option value="kn">ಕನ್ನಡ</option>
+          </select>
+        </div>
+      </div>
+      <div class="masthead-wordmark">
+        <span class="mark" aria-hidden="true">BR</span>
+        <strong>Bharath</strong><span>Reports</span>
+      </div>
+      <nav class="masthead-nav" aria-label="Primary navigation">
+        <div class="links">
+          <a href="#what" data-i18n="nav-what">What it does</a>
+          <a href="#family" data-i18n="nav-family">For your family</a>
+          <a href="#begin" data-i18n="nav-begin">How to begin</a>
+          <a href="#privacy" data-i18n="nav-privacy">Privacy</a>
+        </div>
+        <a class="btn btn--ghost" href="#begin" data-i18n="nav-signin">Sign in</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="notice page">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1 data-i18n-html="hero-h">Every report.<br />One clear story.</h1>
+        <p class="lede" data-i18n="lede">Bharath Reports gives you and your family a calm, organised home for health records — ready whenever you need them, on the phone you already carry.</p>
+        <p data-i18n="lede2">Most records live scattered: a lab slip in a drawer, a prescription in a chat, a value remembered but never written down. We bring the details that matter into one quiet place.</p>
+        <div class="hero-actions">
+          <a class="btn btn--solid" href="#begin" data-i18n="cta-create">Create your account</a>
+          <a class="text-link" href="#what" data-i18n="cta-how">See how it works</a>
+        </div>
+      </div>
+
+      <figure class="hero-exhibit">
+        <div class="record" role="img" aria-label="An example Bharath Reports health record for Rishi Kiran">
+          <div class="record__top">
+            <div>
+              <span class="kicker" data-i18n="rec-kicker">My health card</span>
+              <h2 data-i18n="rec-name">Rishi Kiran</h2>
+              <p class="meta" data-i18n="rec-meta">Male · 29 years · O+</p>
+            </div>
+            <div class="mono-mark" aria-hidden="true">RK</div>
+          </div>
+          <div class="record__alert">
+            <span class="sq" aria-hidden="true"></span>
+            <span class="lbl" data-i18n="rec-allergy">Allergy</span>
+            <strong data-i18n="rec-penicillin">Penicillin</strong>
+          </div>
+          <div class="record__grid">
+            <div><span class="lbl" data-i18n="rec-lastupdated">Last updated</span><strong data-i18n="rec-18aug">18 Aug</strong></div>
+            <div><span class="lbl" data-i18n="rec-meds">Active medicines</span><strong data-i18n="rec-2">2</strong></div>
+            <div><span class="lbl" data-i18n="rec-reports">Recent reports</span><strong data-i18n="rec-7">7</strong></div>
+            <div><span class="lbl" data-i18n="rec-profiles">Family profiles</span><strong data-i18n="rec-3">3</strong></div>
+          </div>
+          <div class="record__latest">
+            <div>
+              <span class="lbl" data-i18n="rec-latest">Latest report</span>
+              <strong data-i18n="rec-cbc">Complete blood count</strong>
+              <span class="when" data-i18n="rec-added">Added 12 August</span>
+            </div>
+            <span class="chev" aria-hidden="true">›</span>
+          </div>
+        </div>
+        <figcaption class="caption" data-i18n="caption">Fig. 1 — An example record</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="what">
+      <div class="section-head">
+        <h2 data-i18n="s1-h">What it does</h2>
+        <span class="ref" aria-hidden="true">§ 01</span>
+      </div>
+      <div class="section-body">
+        <p data-i18n="s1-p">Bharath Reports files your health details the way a careful clerk would — by date and by person — so nothing has to be remembered or hunted down.</p>
+        <dl class="defs">
+          <div>
+            <dt data-i18n="s1-dt1">Reports that stay sorted</dt>
+            <dd data-i18n="s1-dd1">Lab values, prescriptions and notes arranged by date and by person, without searching through old chats.</dd>
+          </div>
+          <div>
+            <dt data-i18n="s1-dt2">One place for your family</dt>
+            <dd data-i18n="s1-dd2">Separate profiles for parents, children and the people you care for, all under one simple account.</dd>
+          </div>
+          <div>
+            <dt data-i18n="s1-dt3">Your summary at a glance</dt>
+            <dd data-i18n="s1-dd3">Allergies, medicines, conditions and recent results together, when you need them most.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section" id="family">
+      <div class="section-head">
+        <h2 data-i18n="s2-h">For your family</h2>
+        <span class="ref" aria-hidden="true">§ 02</span>
+      </div>
+      <div class="section-body">
+        <p data-i18n="s2-p">Each person gets their own record. You get the overview — close enough to find the right record at the right moment, separate enough that everyone’s details stay their own.</p>
+        <ul class="list">
+          <li data-i18n="s2-li1">Separate profile for every family member</li>
+          <li data-i18n="s2-li2">Important allergies and medicines kept up front</li>
+          <li data-i18n="s2-li3">Access verified with your mobile number</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="begin">
+      <div class="section-head">
+        <h2 data-i18n="s3-h">How to begin</h2>
+        <span class="ref" aria-hidden="true">§ 03</span>
+      </div>
+      <div class="section-body">
+        <ol class="ol-steps">
+          <li>
+            <div>
+              <h3 data-i18n="s3-step1-h">Create your account</h3>
+              <p data-i18n="s3-step1-p">Sign in securely with your mobile number.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3 data-i18n="s3-step2-h">Add a family profile</h3>
+              <p data-i18n="s3-step2-p">Start with yourself, then add anyone you care for.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3 data-i18n="s3-step3-h">Build your health history</h3>
+              <p data-i18n="s3-step3-p">Type in report values and important medical notes.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="privacy">
+      <div class="section-head">
+        <h2 data-i18n="s4-h">Privacy</h2>
+        <span class="ref" aria-hidden="true">§ 04</span>
+      </div>
+      <div class="section-body">
+        <p data-i18n="s4-p">Your family’s health story belongs together, but it stays protected. Each person’s details sit in their own profile, and nothing can be viewed until it is verified against your mobile number.</p>
+      </div>
+    </section>
+
+    <section class="closing">
+      <h2 data-i18n="closing-h">Your records are worth remembering.</h2>
+      <p data-i18n="closing-p">Simple to begin. Easy to keep. Made for everyone you care about.</p>
+      <a class="btn btn--solid" href="#begin" data-i18n="closing-cta">Start your health story</a>
+    </section>
+  </main>
+
+  <footer class="colophon">
+    <div class="page">
+      <p class="brand" data-i18n="foot-brand">Bharath Reports — personal health records for Indian families.</p>
+      <p data-i18n="foot-line1">Organises your records. Does not provide medical advice.</p>
+      <p data-i18n="foot-line2">Prototype: OTP delivery, account creation and record storage are not yet live.</p>
+      <p data-i18n="foot-copy">© 2026 Bharath Reports</p>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
