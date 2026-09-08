@@ -14,6 +14,7 @@ import "@mantine/notifications/styles.css";
 
 import { brandTheme } from "@/lib/theme";
 import { initI18n } from "@/lib/i18n/config";
+import DocumentLanguage from "./DocumentLanguage";
 
 const i18n = initI18n();
 
@@ -21,6 +22,7 @@ export default function AppProviders({ children }: { children: React.ReactNode }
   return (
     <I18nextProvider i18n={i18n}>
       <MantineProvider theme={brandTheme}>
+        <DocumentLanguage />
         <Notifications position="top-center" />
         {children}
       </MantineProvider>

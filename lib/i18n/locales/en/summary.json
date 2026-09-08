@@ -10,6 +10,7 @@
   "allergies": "Allergies",
   "active": "Active",
   "resolved": "Resolved",
+  "diagnosedLabel": "Diagnosed {{date}}",
   "noneYet": "None listed yet",
   "form": {
     "name": "Name",

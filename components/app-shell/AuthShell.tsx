@@ -7,6 +7,7 @@
 // Route hiding here is UX only; RLS remains the security boundary.
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslation } from "react-i18next";
 import AppShell from "./AppShell";
 import type { UserInfo } from "./DesktopSidebar";
 import LoadingState from "@/components/ui/LoadingState";
@@ -18,6 +19,7 @@ type GateState = "checking" | "authenticated" | "redirecting";
 
 export default function AuthShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const { t } = useTranslation("auth");
   const [state, setState] = useState<GateState>("checking");
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -61,7 +63,7 @@ export default function AuthShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   if (state !== "authenticated" || !session) {
-    return <LoadingState message="Checking your session…" />;
+    return <LoadingState message={t("sessionChecking")} />;
   }
 
   const userInfo: UserInfo | undefined = profile

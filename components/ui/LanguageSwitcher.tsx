@@ -44,7 +44,7 @@ export interface LanguageSwitcherProps
 }
 
 export default function LanguageSwitcher(props: LanguageSwitcherProps) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation(["nav", "common"]);
   const [internal, setInternal] = useState<SupportedLanguage>(readStoredLanguage);
   const controlled = props.value !== undefined;
   const value = controlled ? props.value : internal;
@@ -68,7 +68,7 @@ export default function LanguageSwitcher(props: LanguageSwitcherProps) {
       value={value}
       data={OPTIONS}
       onChange={handleChange}
-      aria-label="Language"
+      aria-label={t("nav:language")}
     />
   );
 }

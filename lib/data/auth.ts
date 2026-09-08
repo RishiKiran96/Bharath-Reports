@@ -19,7 +19,8 @@ export interface OtpVerifyResult {
   error?: AppError;
 }
 
-function normalizePhone(phone: string): string {
+/** Normalize an Indian mobile input to the canonical E.164 form used by RPCs. */
+export function normalizePhone(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   if (digits.length === 10 && /^[6-9]/.test(digits)) return `+91${digits}`;
   if (digits.length === 12 && digits.startsWith("91")) return `+${digits}`;

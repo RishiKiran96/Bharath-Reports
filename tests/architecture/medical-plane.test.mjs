@@ -65,8 +65,10 @@ const sourceFiles = [
 ].filter((f) => /\.(ts|tsx|mjs|js|jsx)$/.test(f));
 
 function isClientModule(source) {
-  return /^[\s\S]{0,300}["']use client["']/.test(source) ||
-    /^\s*['"]use client['"]/.test(source);
+  // A client directive must be the first executable statement. Intentionally
+  // fail closed for a license/comment preamble rather than accepting a quoted
+  // "use client" string in a comment and skipping a server-boundary check.
+  return /^\s*['"]use client['"]\s*;?\s*(?:\r?\n|$)/.test(source);
 }
 
 const rel = (p) => relative(ROOT, p).replace(/\\/g, "/");
@@ -122,7 +124,7 @@ test("no medical Supabase or data-layer import in server consumers", () => {
     const src = readFileSync(f, "utf8");
     if (isClientModule(src)) continue;
     // Server files may never reach the browser data layer or medical queries.
-    if (/(@supabase\/supabase-js|lib\/data|@\/lib\/data)/.test(src)) {
+    if (/(@supabase\/supabase-js|lib\/data|@\/lib\/data|lib\/supabase|@\/lib\/supabase)/.test(src)) {
       offenders.push(rel(f));
     }
   }
@@ -159,7 +161,15 @@ test("medical tables never appear in API routes", () => {
 
 test("browser persistence is banned except the language preference key", () => {
   const offenders = [];
-  const banned = ["localStorage", "sessionStorage", "indexedDB"];
+  // The Cache API is in scope too: a PWA runtime cache would persist medical
+  // data. Match API calls rather than prose/comments that happen to say "cache".
+  // Service-worker registration is covered separately in pwa-shell.test.
+  const banned = [
+    ["localStorage", /\blocalStorage\b/],
+    ["sessionStorage", /\bsessionStorage\b/],
+    ["indexedDB", /\bindexedDB\b/],
+    ["Cache API", /\bcaches\s*\.\s*(?:open|match|keys|delete|has)\s*\(/],
+  ];
   for (const f of sourceFiles) {
     const relPath = rel(f);
     // Allowed storage users: the i18n language preference and the Supabase
@@ -172,17 +182,29 @@ test("browser persistence is banned except the language preference key", () => {
       continue;
     }
     const src = readFileSync(f, "utf8");
-    for (const api of banned) {
-      if (src.includes(api)) offenders.push(`${relPath} (${api})`);
+    for (const [name, expression] of banned) {
+      if (expression.test(src)) offenders.push(`${relPath} (${name})`);
     }
   }
   assert.deepEqual(offenders, [], "browser persistence of medical data is forbidden");
 });
 
-test("authenticated app-shell responses are no-store in next.config", () => {
+test("every private URL route has an explicit no-store rule", () => {
   const config = readFileSync(join(ROOT, "next.config.ts"), "utf8");
   assert.match(config, /private, no-store/, "no-store cache header missing");
-  assert.match(config, /\/app\/:path\*/, "authenticated shell no-store rule missing");
+  for (const route of [
+    "/dashboard/:path*",
+    "/people/:path*",
+    "/search/:path*",
+    "/settings/:path*",
+    "/export/:path*",
+    "/help/:path*",
+    "/onboarding/:path*",
+    "/login/:path*",
+    "/start/:path*",
+  ]) {
+    assert.ok(config.includes(route), `no-store rule missing for ${route}`);
+  }
 });
 
 test("every module under app/(app) that imports the data layer is a client component", () => {

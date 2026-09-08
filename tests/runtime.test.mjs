@@ -89,6 +89,28 @@ test("health and home include central security headers", async () => {
   }
 });
 
+test("authenticated and invite-bearing shells are never cacheable", async () => {
+  for (const path of [
+    "/dashboard",
+    "/people/new",
+    "/search",
+    "/settings",
+    "/export",
+    "/help",
+    "/onboarding",
+    "/login?invite=synthetic-token",
+    "/start?invite=synthetic-token",
+  ]) {
+    const response = await fetch(`${baseUrl}${path}`);
+    assert.equal(response.status, 200, `${path} should render its client shell`);
+    assert.equal(
+      response.headers.get("cache-control"),
+      "private, no-store",
+      `${path} must not be cached`,
+    );
+  }
+});
+
 test("home renders the preserved marketing page", async () => {
   const response = await fetch(`${baseUrl}/`);
   const html = await response.text();

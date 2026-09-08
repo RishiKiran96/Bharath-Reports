@@ -1,0 +1,39 @@
+{
+  "title": "Help and feedback",
+  "intro": "Tell us about an app issue or request help with your account.",
+  "privacyTitle": "Keep this message private",
+  "privacyBody": "Do not include health records, report values, diagnoses, OTP codes, passwords, or full payment details. Use this form only for account and app-support information.",
+  "feedbackTitle": "Send feedback",
+  "feedbackCategory": "Category",
+  "feedbackMessage": "Your feedback",
+  "feedbackPlaceholder": "Describe the app issue or suggestion without health information.",
+  "feedbackSubmit": "Send feedback",
+  "feedbackSent": "Thank you. Your feedback was submitted.",
+  "helpTitle": "Request help",
+  "helpTopic": "Topic",
+  "helpDetails": "What do you need help with?",
+  "helpPlaceholder": "For example: I need help signing in. Do not include health records or OTPs.",
+  "contactChannel": "Preferred contact channel",
+  "helpSubmit": "Request help",
+  "helpSent": "Your help request was submitted.",
+  "submitError": "Your message could not be submitted. Please try again.",
+  "categories": {
+    "bug": "Something is not working",
+    "suggestion": "Suggestion",
+    "praise": "Positive feedback",
+    "complaint": "Complaint",
+    "other": "Other"
+  },
+  "topics": {
+    "signIn": "Sign-in or account access",
+    "family": "Family access",
+    "records": "Using records",
+    "deletion": "Account deletion",
+    "other": "Other"
+  },
+  "channels": {
+    "in_app": "In the app",
+    "email": "Email",
+    "phone": "Phone"
+  }
+}

@@ -21,7 +21,15 @@ export function initials(name: string): string {
   return (first + last).toUpperCase() || "?";
 }
 
-export function relationshipLabel(relationship: Person["relationship"]): string {
+export function relationshipKey(relationship: Person["relationship"]): string {
+  return `relationship.${relationship}`;
+}
+
+export function relationshipLabel(
+  relationship: Person["relationship"],
+  t?: (key: string) => string
+): string {
+  if (t) return t(relationshipKey(relationship));
   const map: Record<Person["relationship"], string> = {
     self: "Myself",
     spouse: "Spouse",
@@ -63,7 +71,7 @@ export default function PersonCard({ person }: { person: Person }) {
           </Text>
           <Group gap="xs">
             <Badge variant="light" color="plum" size="sm">
-              {relationshipLabel(person.relationship)}
+              {relationshipLabel(person.relationship, t)}
             </Badge>
             {age !== null && (
               <Text size="xs" c="dimmed">
@@ -117,11 +125,12 @@ export function AddPersonCard() {
 }
 
 export function PersonAvatarFallback() {
+  const { t } = useTranslation("family");
   return (
     <Card withBorder p="xl" style={{ textAlign: "center" }}>
       <IconHeartbeat size={40} stroke={1.2} color={BRAND.mauve} />
       <Text mt="sm" size="sm" c="dimmed">
-        No family members yet
+        {t("noMembers")}
       </Text>
     </Card>
   );

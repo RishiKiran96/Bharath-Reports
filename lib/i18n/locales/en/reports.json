@@ -17,6 +17,8 @@
     "unit": "Unit",
     "referenceRange": "Reference range",
     "flag": "Flag",
+    "noFlag": "No flag",
+    "removeResult": "Remove result",
     "save": "Save report",
     "testNameRequired": "Enter a test name",
     "resultRequired": "Enter a result",

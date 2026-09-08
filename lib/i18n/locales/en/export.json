@@ -1,0 +1,23 @@
+{
+  "title": "Export records",
+  "intro": "Create a copy of records you can access. Exports are created in this browser.",
+  "sensitiveTitle": "Sensitive information",
+  "sensitiveBody": "An export can contain health information. Download it only to a device you control, and do not share it through insecure channels. A real-data release must require fresh verification before this action.",
+  "personLabel": "People to include",
+  "allPeople": "All people I can access",
+  "optionsTitle": "Include",
+  "reports": "Reports and results",
+  "summary": "Medicines, conditions and allergies",
+  "fhir": "FHIR R4 collection",
+  "fhirHint": "FHIR output preserves entered text and does not add clinical codes or interpretations.",
+  "formatsTitle": "Choose a format",
+  "json": "Download JSON",
+  "csv": "Download CSV",
+  "print": "Print or save as PDF",
+  "fhirDownload": "Download FHIR R4 JSON",
+  "preparing": "Preparing export…",
+  "noPeople": "There are no accessible people to export yet.",
+  "prepareError": "The export could not be prepared. Please try again.",
+  "printFrameTitle": "Bharath Reports print preview",
+  "browserOnly": "Nothing is uploaded or saved to browser storage by this page."
+}

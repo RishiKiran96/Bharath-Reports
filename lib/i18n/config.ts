@@ -14,6 +14,9 @@ import enOnboarding from "./locales/en/onboarding.json";
 import enFamily from "./locales/en/family.json";
 import enReports from "./locales/en/reports.json";
 import enSummary from "./locales/en/summary.json";
+import enSettings from "./locales/en/settings.json";
+import enExport from "./locales/en/export.json";
+import enHelp from "./locales/en/help.json";
 import teCommon from "./locales/te/common.json";
 import teNav from "./locales/te/nav.json";
 import teAuth from "./locales/te/auth.json";
@@ -21,6 +24,7 @@ import teOnboarding from "./locales/te/onboarding.json";
 import teFamily from "./locales/te/family.json";
 import teReports from "./locales/te/reports.json";
 import teSummary from "./locales/te/summary.json";
+import teSettings from "./locales/te/settings.json";
 import knCommon from "./locales/kn/common.json";
 import knNav from "./locales/kn/nav.json";
 import knAuth from "./locales/kn/auth.json";
@@ -28,6 +32,7 @@ import knOnboarding from "./locales/kn/onboarding.json";
 import knFamily from "./locales/kn/family.json";
 import knReports from "./locales/kn/reports.json";
 import knSummary from "./locales/kn/summary.json";
+import knSettings from "./locales/kn/settings.json";
 
 export const SUPPORTED_LANGUAGES = ["en", "te", "kn"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
@@ -46,9 +51,9 @@ export function initI18n(): typeof i18next {
   if (!i18next.isInitialized) {
     void i18next.use(initReactI18next).init({
       resources: {
-        en: { common: enCommon, nav: enNav, auth: enAuth, onboarding: enOnboarding, family: enFamily, reports: enReports, summary: enSummary },
-        te: { common: teCommon, nav: teNav, auth: teAuth, onboarding: teOnboarding, family: teFamily, reports: teReports, summary: teSummary },
-        kn: { common: knCommon, nav: knNav, auth: knAuth, onboarding: knOnboarding, family: knFamily, reports: knReports, summary: knSummary },
+        en: { common: enCommon, nav: enNav, auth: enAuth, onboarding: enOnboarding, family: enFamily, reports: enReports, summary: enSummary, settings: enSettings, export: enExport, help: enHelp },
+        te: { common: teCommon, nav: teNav, auth: teAuth, onboarding: teOnboarding, family: teFamily, reports: teReports, summary: teSummary, settings: teSettings },
+        kn: { common: knCommon, nav: knNav, auth: knAuth, onboarding: knOnboarding, family: knFamily, reports: knReports, summary: knSummary, settings: knSettings },
       },
       lng: DEFAULT_LANGUAGE,
       fallbackLng: "en",
@@ -56,8 +61,9 @@ export function initI18n(): typeof i18next {
       defaultNS: "common",
       interpolation: { escapeValue: false },
       returnNull: false,
-      // Missing keys must fail the I18N1 completeness test, so the default
-      // English namespace always answers; other languages fall back to en.
+      // English is the deliberate fallback while Telugu/Kannada text receives
+      // human review; do not represent fallback coverage as translated legal
+      // or consent content at a real-data launch.
       fallbackNS: "common",
     });
     if (typeof window !== "undefined") {

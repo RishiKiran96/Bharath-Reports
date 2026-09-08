@@ -29,7 +29,7 @@ import type { Person } from "@/lib/domain/types";
 import { BRAND } from "@/lib/theme";
 
 export default function PersonPage() {
-  const { t } = useTranslation(["family", "common", "reports"]);
+  const { t } = useTranslation(["family", "common", "reports", "nav"]);
   const router = useRouter();
   const params = useParams<{ personId: string }>();
   const id = params.personId;
@@ -95,7 +95,7 @@ export default function PersonPage() {
         <PageHeader title={t("family:personNotFound")} />
         <Alert color="red">{t("family:personNotFound")}</Alert>
         <Button mt="md" variant="default" onClick={() => router.replace("/dashboard")}>
-          {t("common:actions.back")} to dashboard
+          {t("nav:backToDashboard")}
         </Button>
       </>
     );
@@ -108,7 +108,7 @@ export default function PersonPage() {
     <Stack gap="lg">
       <PageHeader
         title={person.display_name}
-        subtitle={`${relationshipLabel(person.relationship)}${age !== null ? ` · ${age} yrs` : ""}`}
+        subtitle={`${relationshipLabel(person.relationship, t)}${age !== null ? ` · ${t("family:ageYears", { age })}` : ""}`}
         actions={
           <Group gap="xs">
             <Button
@@ -140,7 +140,7 @@ export default function PersonPage() {
           <Stack gap={4}>
             <Group gap="xs">
               <Badge variant="light" color="plum">
-                {relationshipLabel(person.relationship)}
+                {relationshipLabel(person.relationship, t)}
               </Badge>
               {!adult && (
                 <Badge variant="outline" color="teal">
@@ -149,8 +149,10 @@ export default function PersonPage() {
               )}
             </Group>
             <Text size="sm" c="dimmed">
-              {person.date_of_birth ? `DOB ${person.date_of_birth}` : "DOB not set"}
-              {person.blood_group ? ` · Blood ${person.blood_group}` : ""}
+              {person.date_of_birth
+                ? t("family:dobLabel", { date: person.date_of_birth })
+                : t("family:dobNotSet")}
+              {person.blood_group ? ` · ${t("family:bloodLabel", { group: person.blood_group })}` : ""}
             </Text>
           </Stack>
         </Group>

@@ -49,43 +49,45 @@ export default function DesktopSidebar({ userInfo, onLogout }: DesktopSidebarPro
         </Group>
         <Divider color={BRAND.border} />
 
-        {NAV_SECTIONS.map((section) => (
-          <Stack key={section.id} gap={4}>
-            {section.titleKey && (
-              <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" pb={2}>
-                {t(section.titleKey)}
-              </Text>
-            )}
-            {section.items.map((item) => {
-              const active = isActivePath(pathname, item);
-              return (
-                <UnstyledButton
-                  key={item.id}
-                  component={Link}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "12px 16px",
-                    borderRadius: 10,
-                    minHeight: 44,
-                    color: active ? BRAND.plum : "var(--mantine-color-plum-6)",
-                    backgroundColor: active ? BRAND.surface : "transparent",
-                    fontWeight: active ? 600 : 500,
-                    fontSize: 14,
-                  }}
-                >
-                  <item.icon size={20} stroke={1.6} />
-                  <Text size="sm" fw={active ? 600 : 500}>
-                    {t(item.labelKey)}
-                  </Text>
-                </UnstyledButton>
-              );
-            })}
-          </Stack>
-        ))}
+        <Box component="nav" aria-label={t("nav:section.records")}>
+          {NAV_SECTIONS.map((section) => (
+            <Stack key={section.id} gap={4}>
+              {section.titleKey && (
+                <Text size="xs" fw={600} c="dimmed" tt="uppercase" px="sm" pb={2}>
+                  {t(section.titleKey)}
+                </Text>
+              )}
+              {section.items.map((item) => {
+                const active = isActivePath(pathname, item);
+                return (
+                  <UnstyledButton
+                    key={item.id}
+                    component={Link}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      padding: "12px 16px",
+                      borderRadius: 10,
+                      minHeight: 44,
+                      color: active ? BRAND.plum : "var(--mantine-color-plum-6)",
+                      backgroundColor: active ? BRAND.surface : "transparent",
+                      fontWeight: active ? 600 : 500,
+                      fontSize: 14,
+                    }}
+                  >
+                    <item.icon size={20} stroke={1.6} />
+                    <Text size="sm" fw={active ? 600 : 500}>
+                      {t(item.labelKey)}
+                    </Text>
+                  </UnstyledButton>
+                );
+              })}
+            </Stack>
+          ))}
+        </Box>
       </Stack>
 
       <Stack gap="xs">

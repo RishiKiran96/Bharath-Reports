@@ -67,3 +67,6 @@ supabase/.branches/
 # Pinned upstream source donors (UP0). Reproduced by scripts/fetch-upstreams.*;
 # never committed, never deployed.
 /.upstream/
+
+# Local agent-orchestration workspace (laptop-specific; remote agents use repo AGENTS.md)
+/scienceFever/
