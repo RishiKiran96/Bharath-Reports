@@ -41,17 +41,21 @@ import type { BloodGroup, Sex } from "@/lib/domain/types";
 import { describeError } from "@/lib/data/errors";
 import { BRAND } from "@/lib/theme";
 
-const SEX_OPTIONS: { value: Sex | ""; label: string }[] = [
-  { value: "", label: "Prefer not to say" },
-  { value: "female", label: "Female" },
-  { value: "male", label: "Male" },
-  { value: "other", label: "Other" },
-];
+function sexOptions(t: (k: string) => string): { value: Sex | ""; label: string }[] {
+  return [
+    { value: "", label: t("common:options.sexPreferNot") },
+    { value: "female", label: t("common:options.sexFemale") },
+    { value: "male", label: t("common:options.sexMale") },
+    { value: "other", label: t("common:options.sexOther") },
+  ];
+}
 
-const BLOOD_OPTIONS: { value: BloodGroup | ""; label: string }[] = [
-  "",
-  "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-",
-].map((v) => ({ value: v as BloodGroup | "", label: v === "" ? "Unknown" : v }));
+function bloodOptions(t: (k: string) => string): { value: BloodGroup | ""; label: string }[] {
+  return ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((v) => ({
+    value: v as BloodGroup | "",
+    label: v === "" ? t("common:options.unknown") : v,
+  }));
+}
 
 interface SelfFormValues {
   display_name: string;
@@ -230,12 +234,12 @@ export default function OnboardingPage() {
                 <Group grow>
                   <Select
                     label={t("onboarding:sex")}
-                    data={SEX_OPTIONS}
+                    data={sexOptions(t)}
                     {...form.getInputProps("sex")}
                   />
                   <Select
                     label={t("onboarding:bloodGroup")}
-                    data={BLOOD_OPTIONS}
+                    data={bloodOptions(t)}
                     searchable
                     {...form.getInputProps("blood_group")}
                   />

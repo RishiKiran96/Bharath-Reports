@@ -19,9 +19,11 @@ import {
   Image,
   Text,
   Container,
+  Anchor,
   useMantineColorScheme,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { useTranslation } from "react-i18next";
 import DesktopSidebar, { type UserInfo } from "./DesktopSidebar";
 import MobileNavigation from "./MobileNavigation";
 import { BRAND } from "@/lib/theme";
@@ -35,6 +37,7 @@ export interface AppShellProps {
 
 export default function AppShell({ children, userInfo, onLogout }: AppShellProps) {
   const [mobileOpen, { close: closeMobile, toggle: toggleMobile }] = useDisclosure(false);
+  const { t } = useTranslation("common");
   const { setColorScheme } = useMantineColorScheme();
   // Bharath Reports is light-theme only for V1; pin it so Mantine's default
   // dark-mode media query cannot restyle the product UI.
@@ -51,6 +54,14 @@ export default function AppShell({ children, userInfo, onLogout }: AppShellProps
         main: { backgroundColor: BRAND.background, minHeight: "100dvh" },
       }}
     >
+      <Anchor
+        component="a"
+        href="#main-content"
+        className="br-skip-link"
+        tabIndex={1}
+      >
+        {t("a11y.skipToContent")}
+      </Anchor>
       <MantineAppShell.Header px="md" style={{ borderBottom: `1px solid ${BRAND.border}` }}>
         <Group h="100%" justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap">
@@ -59,7 +70,8 @@ export default function AppShell({ children, userInfo, onLogout }: AppShellProps
               onClick={toggleMobile}
               hiddenFrom="md"
               size="sm"
-              aria-label="Toggle navigation"
+              aria-label={t("a11y.toggleNavigation")}
+              aria-expanded={mobileOpen}
             />
             <Group gap={8} wrap="nowrap" visibleFrom="md">
               <Image src="/bharath-reports-mark.png" alt="" w={26} h={26} />
@@ -80,7 +92,7 @@ export default function AppShell({ children, userInfo, onLogout }: AppShellProps
         <DesktopSidebar userInfo={userInfo} onLogout={onLogout} />
       </MantineAppShell.Navbar>
 
-      <MantineAppShell.Main>
+      <MantineAppShell.Main id="main-content" tabIndex={-1}>
         <Container size="xl" py="md" mih="calc(100dvh - 56px)">
           {children}
         </Container>
@@ -92,6 +104,7 @@ export default function AppShell({ children, userInfo, onLogout }: AppShellProps
         size="300"
         padding="md"
         title={null}
+        aria-label={t("a11y.toggleNavigation")}
         hiddenFrom="md"
         styles={{ content: { backgroundColor: BRAND.background } }}
       >

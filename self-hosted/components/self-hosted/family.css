@@ -1,0 +1,27 @@
+/* Bounded Family Care (F9): compact responsive card in brand plum/mauve. */
+.family-managed { margin-top: 1rem; }
+.family-managed__head { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
+.family-managed__title { font-size: 1rem; font-weight: 650; color: #4a234a; margin: 0; }
+.family-managed__sub { color: #6b4a63; font-size: 0.86rem; margin: 0.25rem 0 0.75rem; }
+.family-managed__primary { background: #6d2d5c; border-color: #6d2d5c; color: #fff; }
+.family-managed__primary:hover:not(:disabled) { background: #58244b; }
+.family-managed__list { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.5rem; }
+.family-managed__item { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: center; justify-content: space-between; border: 1px solid #e4cfdd; background: #faf3f8; border-radius: 10px; padding: 0.5rem 0.65rem; }
+.family-managed__name { font-weight: 600; color: #3f1d3a; }
+.family-managed__rel { color: #7a5572; font-size: 0.82rem; }
+.family-managed__view { white-space: nowrap; }
+.family-managed__count { color: #6b4a63; font-size: 0.82rem; margin: 0.5rem 0 0; }
+.family-add { border: 1px solid #e4cfdd; border-radius: 12px; padding: 0.75rem; margin-top: 0.75rem; background: #fff; }
+.family-add__title { font-size: 0.95rem; font-weight: 650; color: #4a234a; margin: 0 0 0.6rem; }
+.family-add .field input, .family-add .field select { width: 100%; }
+.family-add__help { color: #6b4a63; font-size: 0.8rem; margin: 0.2rem 0 0; }
+.family-add__consent { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.86rem; color: #3f1d3a; margin-top: 0.6rem; }
+.family-add__consent input { margin-top: 0.2rem; }
+.family-link-details { margin-top: 0.9rem; border-top: 1px dashed #d9bfd2; padding-top: 0.6rem; }
+.family-link-details > summary { cursor: pointer; color: #6d2d5c; font-size: 0.86rem; font-weight: 600; }
+.family-link-details__note { color: #6b4a63; font-size: 0.8rem; margin: 0.4rem 0; }
+.family-synthetic { color: #8a7a86; font-size: 0.74rem; margin-top: 0.75rem; }
+@media (max-width: 560px) {
+  .family-managed__item { flex-direction: column; align-items: flex-start; }
+  .family-managed__view { width: 100%; }
+}

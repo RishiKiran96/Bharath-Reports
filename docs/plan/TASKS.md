@@ -2,12 +2,13 @@
 
 > Orchestrator: **GPT-5.6 Sol**. Every implementation uses an isolated worktree/branch and manual review. Security-critical author and reviewer differ.
 
-Status: `NEXT` · `TODO` · `ACTIVE` · `REVIEW` · `BLOCKED-HUMAN` · `DONE` · `SUPERSEDED`
+Status: `PAUSED` · `NEXT` · `TODO` · `ACTIVE` · `REVIEW` · `BLOCKED-HUMAN` · `DONE` · `SUPERSEDED`
 
-> **Immediate next executable task:** `UP0`. Its pins, sparse paths, reuse rules, target mappings, subagent contract, and acceptance gates are binding in `docs/plan/UPSTREAM-REUSE-PLAN.md`. Feature agents must not begin donor-code work before `UP0`; authenticated product slices must not begin before `UP1` establishes the client-only boundary.
+> **Paused / superseding direction (2026-09-02):** Do not execute the remaining Vercel/Supabase backlog below. [`ADR-003`](../architecture/ADR-003-single-vps-self-hosted.md) selects a single fully self-hosted Bharath Reports VPS deployment: Nginx, Next.js, a project-owned API/auth layer, and private PostgreSQL. When work resumes, preserve the present Git history and create a new self-hosted branch from `7699a0a`. Write the replacement implementation backlog and threat model before starting code.
 
 | ID | Status | Deliverable | Delegate | Depends | Gate |
 |---|---|---|---|---|---|
+| SH0 | PAUSED | Create and approve the replacement single-VPS API/auth/data/deployment/security backlog | Founder + orchestrator | ADR-003 | — |
 | P0 | DONE | Cloudflare Workers ADR recorded then superseded | Orchestrator/founder | — | — |
 | P1 | DONE | Accept Wix DNS + Vercel `bom1` + Supabase Mumbai ADR | Orchestrator/founder | P0 | — |
 | CF1 | SUPERSEDED | OpenNext/Workers spike (`8f8313e`, audit-only, never merge) | DeepSeek V4 Pro | P0 | — |

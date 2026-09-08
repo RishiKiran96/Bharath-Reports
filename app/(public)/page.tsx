@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 
@@ -140,7 +141,7 @@ export default function Home() {
     <main>
       <header className="nav-edge">
         <a className="brand" href="#top" aria-label="Bharath Reports — back to top">
-          <img src="/bharath-reports-logo.png" alt="Bharath Reports" width={560} height={627} />
+          <Image src="/bharath-reports-logo.png" alt="Bharath Reports" width={560} height={627} priority />
         </a>
         <a className="nav-edge__cta" href="#link">Link mobile number</a>
       </header>

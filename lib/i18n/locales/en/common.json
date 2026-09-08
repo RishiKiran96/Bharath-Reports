@@ -23,7 +23,8 @@
     "deletionInProgress": "Your account deletion is in progress.",
     "reauthenticate": "For your security, please verify it is you again.",
     "otpFailed": "That code did not work. Check the SMS and try again.",
-    "otpExpired": "That code has expired. Please request a new one."
+    "otpExpired": "That code has expired. Please request a new one.",
+    "captchaFailed": "The security check could not be loaded. Please refresh the page and try again."
   },
   "actions": {
     "add": "Add",
@@ -31,17 +32,39 @@
     "cancel": "Cancel",
     "edit": "Edit",
     "delete": "Delete",
+    "remove": "Remove",
     "back": "Back",
     "confirm": "Confirm",
     "close": "Close",
     "next": "Continue",
     "skip": "Skip for now"
   },
+  "status": {
+    "loading": "Loading…",
+    "empty": "Nothing here yet"
+  },
+  "searchPlaceholder": "Search reports, medicines, conditions, allergies…",
+  "confirm": {
+    "deleteTitle": "Delete this record?",
+    "deleteBody": "This will permanently remove this record. This cannot be undone."
+  },
+  "a11y": {
+    "toggleNavigation": "Toggle navigation",
+    "searchLabel": "Search your family's health records",
+    "skipToContent": "Skip to content"
+  },
   "empty": {
     "noDataTitle": "Nothing here yet",
     "noDataMessage": "Add your first record to get started.",
     "filteredTitle": "No matches",
     "filteredMessage": "Try adjusting your search or filters."
+  },
+  "options": {
+    "unknown": "Unknown",
+    "sexFemale": "Female",
+    "sexMale": "Male",
+    "sexOther": "Other",
+    "sexPreferNot": "Prefer not to say"
   },
   "privacy": {
     "notGovernment": "Bharath Reports is a private service and is not affiliated with the Government of India."

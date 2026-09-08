@@ -1,0 +1,604 @@
+"use client";
+
+// "Add by photo" card — compact right-side OCR client flow (F7).
+// - Multi-select photos/PDF; images are downscaled in-browser (canvas),
+//   PDFs are sent whole (base64) — SEQUENTIALLY to POST /api/v1/ocr/extract.
+// - Files are processed in memory and never stored on our servers.
+// - Failed photos get a per-photo Retry that reuses the SAME file; cancelled
+//   runs never surface a retry (aborted work writes nothing). Rejected PDFs
+//   also offer a Retry.
+// - Each accepted page becomes an editable OcrDraft with per-result remove;
+//   drafts keep lab unit/range verbatim and are saved via the parent.
+// All visible copy renders through t().
+
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  ApiClientError,
+  type OcrExtractResponse,
+  type OcrMime,
+  type OcrReport,
+} from "@/lib/api/client";
+import { byId, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { dateIso, deriveReportTitle } from "./format";
+import { hasPdfSignature } from "@/lib/data/upload";
+import { TestSelect } from "./TestSelect";
+import { t } from "@/lib/i18n/strings";
+import { reportT } from "@/lib/i18n/reports";
+
+const PDF_MAX_BYTES = 10 * 1024 * 1024; // 10 MiB, mirrors the server cap
+
+export type OcrQueueItem = {
+  id: string;
+  name: string;
+  kind: "image" | "pdf";
+  status: "queued" | "reading" | "done" | "rejected" | "error";
+  previewUrl?: string;
+  message?: string;
+};
+
+export type OcrDraftResult = {
+  testId: string;
+  testName: string;
+  value: string;
+  unit?: string;
+  referenceRange?: string;
+};
+
+export type OcrDraft = {
+  id: string;
+  reportDate: string;
+  labName?: string;
+  results: OcrDraftResult[];
+  edited: boolean;
+};
+
+type OcrCardProps = {
+  onTypeReport?: () => void;
+  extract: (
+    imageBase64: string,
+    mimeType: OcrMime,
+    signal?: AbortSignal,
+  ) => Promise<OcrExtractResponse>;
+  onSave: (draft: OcrDraft) => Promise<void>;
+};
+
+function uid(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `ocr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function loadImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("decode"));
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function downscaleToJpeg(img: HTMLImageElement, maxSize: number): { base64: string; mimeType: OcrMime } {
+  const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas");
+  ctx.drawImage(img, 0, 0, w, h);
+  const base64 = canvas.toDataURL("image/jpeg", 0.85).replace(/^data:image\/jpeg;base64,/, "");
+  return { base64, mimeType: "image/jpeg" };
+}
+
+async function readRawBase64(file: File): Promise<string> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < buf.length; i += CHUNK) {
+    binary += String.fromCharCode(...buf.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+async function startsWithPdfMagic(file: File): Promise<boolean> {
+  const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  return hasPdfSignature(head);
+}
+
+function friendlyOcrError(e: unknown): string {
+  if (e instanceof ApiClientError) {
+    if (e.code === "pdf_no_text") return t("error.ocr.pdfNoText");
+    if (e.code === "pdf_too_long") return t("error.ocr.pdfTooLong");
+    if (e.code === "ocr_monthly_limit") return t("error.ocr.monthlyLimit");
+    if (e.code === "ocr_busy") return t("error.ocr.busy");
+    if (e.status === 401) return t("ocr.error.session");
+    if (e.status === 429) return t("ocr.error.tooMany");
+    if (e.status === 502 || e.status === 503) return t("ocr.error.busy");
+    if (e.status === 415) return t("ocr.error.format");
+    return t("ocr.error.generic");
+  }
+  return t("ocr.error.generic");
+}
+
+/**
+ * Build an editable draft from an OCR report. Catalog matches are NEVER
+ * auto-accepted: every result starts unconfirmed (testId "") so the user must
+ * deliberately pick the test from the list before saving. The lab-provided
+ * testName/value/unit/referenceRange are preserved verbatim — catalog typical
+ * ranges must not overwrite them. Synthetic-only use.
+ */
+export function buildOcrDraft(report: OcrReport): OcrDraft {
+  const results: OcrDraftResult[] = report.results.map((r) => ({
+    testId: "",
+    testName: r.testName,
+    value: r.value ?? "",
+    ...(r.unit ? { unit: r.unit } : {}),
+    ...(r.referenceRange ? { referenceRange: r.referenceRange } : {}),
+  }));
+  return {
+    id: uid(),
+    reportDate: report.reportDate ?? dateIso(0),
+    ...(report.labName ? { labName: report.labName } : {}),
+    results,
+    edited: false,
+  };
+}
+
+export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [ocrQueue, setOcrQueue] = useState<OcrQueueItem[]>([]);
+  const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
+  const [processing, setProcessing] = useState(false);
+  const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const previewUrls = useRef<Set<string>>(new Set());
+  const filesRef = useRef<Map<string, File>>(new Map());
+  // Current OCR run controller. Aborted on unmount (logout/session reset /
+  // navigation) so late responses never write stale queue/draft state.
+  const runRef = useRef<AbortController | null>(null);
+  const runIdRef = useRef(0);
+  // True between effect setup and cleanup. Gates saveDraft's post-await
+  // success/catch/finally writes so none fire after unmount. StrictMode-safe:
+  // the effect setup re-arms it after the mount-time cleanup+re-setup cycle.
+  const mountedRef = useRef(true);
+
+  // Object URLs are session-only; revoke them all, drop captured files and
+  // cancel in-flight OCR when the card unmounts (logout, session reset,
+  // navigation) so nothing lingers in memory and no stale draft is written
+  // late. The run id is bumped so a stale onReadQueue finally can never flip
+  // processing after unmount either.
+  useEffect(() => {
+    mountedRef.current = true;
+    const urls = previewUrls.current;
+    const files = filesRef.current;
+    return () => {
+      mountedRef.current = false;
+      runRef.current?.abort();
+      runRef.current = null;
+      runIdRef.current += 1;
+      files.clear();
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.clear();
+    };
+  }, []);
+
+  function patchItem(id: string, patch: Partial<OcrQueueItem>) {
+    setOcrQueue((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  }
+
+  function onOcrFiles(files: File[]) {
+    const items: OcrQueueItem[] = files.map((f) => {
+      const isPdf = f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+      const id = uid();
+      filesRef.current.set(id, f);
+      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "queued", previewUrl: undefined };
+    });
+    setOcrQueue((prev) => [...prev, ...items]);
+  }
+
+  async function processItem(id: string, signal: AbortSignal, runId: number) {
+    const file = filesRef.current.get(id);
+    const item = ocrQueue.find((it) => it.id === id);
+    if (!file) {
+      if (!signal.aborted && runId === runIdRef.current) {
+        patchItem(id, { status: "error", message: t("ocr.brokenImage") });
+      }
+      return;
+    }
+    if (!signal.aborted && runId === runIdRef.current) {
+      patchItem(id, { status: "reading", message: undefined });
+    }
+    try {
+      let base64: string;
+      let mimeType: OcrMime;
+      if (item?.kind === "pdf") {
+        if (file.size > PDF_MAX_BYTES) {
+          if (!signal.aborted && runId === runIdRef.current) {
+            patchItem(id, { status: "error", message: t("ocr.pdfTooBig") });
+          }
+          return;
+        }
+        if (!(await startsWithPdfMagic(file))) {
+          if (!signal.aborted && runId === runIdRef.current) {
+            patchItem(id, { status: "error", message: t("ocr.badFile") });
+          }
+          return;
+        }
+        base64 = await readRawBase64(file);
+        mimeType = "application/pdf";
+      } else {
+        const img = await loadImage(file);
+        if (signal.aborted || runId !== runIdRef.current) return;
+        const downscaled = downscaleToJpeg(img, 1600);
+        base64 = downscaled.base64;
+        mimeType = downscaled.mimeType;
+      }
+      if (signal.aborted || runId !== runIdRef.current) return;
+      const res = await extract(base64, mimeType, signal);
+      // Late response after cancel/unmount/reset: never write stale state.
+      if (signal.aborted || runId !== runIdRef.current) return;
+      if (res.rejected || !res.report) {
+        patchItem(id, { status: "rejected", message: t("ocr.rejected") });
+      } else {
+        patchItem(id, { status: "done" });
+        addDraft(res.report);
+        filesRef.current.delete(id);
+      }
+    } catch (e) {
+      // Cancellation is not a failure: stay silent and write nothing stale.
+      if (signal.aborted || runId !== runIdRef.current) return;
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      patchItem(id, { status: "error", message: friendlyOcrError(e) });
+    }
+  }
+
+  async function onReadQueue() {
+    await runQueueSignal(ocrQueue.filter((it) => it.status === "queued" || it.status === "error").map((it) => it.id));
+  }
+
+  /** Shared run wrapper: cancels any previous run, tracks the run id. */
+  async function runQueueSignal(ids: string[]) {
+    if (ids.length === 0) return;
+    // Cancel any previous run before starting a new one (reset semantics).
+    runRef.current?.abort();
+    const ac = new AbortController();
+    runRef.current = ac;
+    const runId = ++runIdRef.current;
+    setProcessing(true);
+    try {
+      for (const id of ids) {
+        if (ac.signal.aborted) break;
+        await processItem(id, ac.signal, runId);
+      }
+    } finally {
+      // Only the latest run may clear the busy flag — a stale run must not
+      // flip UI state after a newer run took over.
+      if (runId === runIdRef.current) setProcessing(false);
+    }
+  }
+
+  /** Per-photo retry: reuses the SAME file (never re-picking or re-upload). */
+  function retryItem(id: string) {
+    patchItem(id, { status: "queued", message: undefined });
+    void runQueueSignal([id]);
+  }
+
+  function addDraft(report: OcrReport) {
+    // Deliberate confirmation required: buildOcrDraft leaves every result
+    // unconfirmed (testId "") — the user picks each test via TestSelect.
+    // Lab unit/range preserved verbatim; save stays blocked until confirmed.
+    setOcrDrafts((prev) => [...prev, buildOcrDraft(report)]);
+  }
+
+  function removeOcrItem(id: string) {
+    setOcrQueue((prev) => {
+      const item = prev.find((p) => p.id === id);
+      if (item?.previewUrl) {
+        URL.revokeObjectURL(item.previewUrl);
+        previewUrls.current.delete(item.previewUrl);
+      }
+      return prev.filter((p) => p.id !== id);
+    });
+    filesRef.current.delete(id);
+  }
+
+  function handleFiles(e: ChangeEvent<HTMLInputElement>) {
+    setMenuOpen(false);
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length > 0) onOcrFiles(files);
+  }
+
+  async function saveDraft(id: string) {
+    const draft = ocrDrafts.find((d) => d.id === id);
+    if (!draft) return;
+    if (draft.results.length === 0 || draft.results.some((r) => !r.testId || !byId(r.testId))) {
+      setDraftError(t("error.pickTests"));
+      return;
+    }
+    setSavingDraftId(id);
+    setDraftError(null);
+    try {
+      await onSave(draft);
+      if (mountedRef.current) setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
+    } catch (e) {
+      if (!mountedRef.current) return;
+      setDraftError(
+        e instanceof ApiClientError && e.status === 401
+          ? t("ocr.error.session")
+          : t("ocr.draft.saveError"),
+      );
+    } finally {
+      if (mountedRef.current) setSavingDraftId(null);
+    }
+  }
+
+  function onDiscardDraft(id: string) {
+    setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
+  }
+
+  /** Per-result remove (×) before save — drops the row from the draft. */
+  function removeDraftResult(draftId: string, index: number) {
+    setOcrDrafts((prev) =>
+      prev.map((d) =>
+        d.id === draftId ? { ...d, edited: true, results: d.results.filter((_, i) => i !== index) } : d,
+      ),
+    );
+  }
+
+  function updateDraft(id: string, patch: Partial<Omit<OcrDraft, "id" | "edited">>) {
+    setOcrDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch, edited: true } : d)));
+  }
+
+  function updateDraftResult(draftId: string, index: number, patch: Partial<OcrDraftResult>) {
+    setOcrDrafts((prev) =>
+      prev.map((d) =>
+        d.id === draftId
+          ? { ...d, edited: true, results: d.results.map((r, i) => (i === index ? { ...r, ...patch } : r)) }
+          : d,
+      ),
+    );
+  }
+
+  function onPickTest(draftId: string, index: number, test: CatalogTest | null) {
+    setOcrDrafts((prev) =>
+      prev.map((d) =>
+        d.id === draftId
+          ? {
+              ...d,
+              edited: true,
+              results: d.results.map((r, i) =>
+                i === index ? { ...r, testId: test?.id ?? "", testName: test?.name ?? r.testName } : r,
+              ),
+            }
+          : d,
+      ),
+    );
+  }
+
+  const canRead = ocrQueue.some((it) => it.status === "queued" || it.status === "error");
+
+  return (
+    <section className="ocr-card report-intake" aria-label={reportT("add")}>
+      <div className="report-add-wrap" onKeyDown={e=>{if(e.key==="Escape")setMenuOpen(false);}}>
+      <button className="button button--primary" type="button" aria-expanded={menuOpen} aria-controls="report-add-options" onClick={()=>setMenuOpen(v=>!v)}>{reportT("add")} <span aria-hidden="true">{menuOpen?"−":"+"}</span></button>
+      {menuOpen && <div className="report-add-options" id="report-add-options" aria-label={reportT("choose")}>
+        {onTypeReport&&<button className="button" type="button" onClick={()=>{setMenuOpen(false);onTypeReport();}}>{reportT("type")}</button>}
+        <label className="button ocr-btn">
+          {reportT("photo")}
+          <input className="visually-hidden" type="file" accept="image/*" multiple onChange={handleFiles} disabled={processing} />
+        </label>
+        <label className="button ocr-btn">
+          {reportT("camera")}
+          <input className="visually-hidden" type="file" accept="image/*" capture="environment" multiple onChange={handleFiles} disabled={processing} />
+        </label>
+        <label className="button ocr-btn">
+          {reportT("pdf")}
+          <input className="visually-hidden" type="file" accept=".pdf,application/pdf" multiple onChange={handleFiles} disabled={processing} />
+        </label>
+      </div>}
+      </div>
+      {(ocrQueue.length>0||ocrDrafts.length>0||draftError)&&<div className="report-intake__body">
+      <div className="ocr-actions">
+        <button
+          className="button button--primary"
+          type="button"
+          onClick={() => void onReadQueue()}
+          disabled={processing || !canRead}
+        >
+          {processing ? t("ocr.reading") : t("ocr.read")}
+        </button>
+      </div>
+
+      <p className="ocr-note" role={processing?"status":undefined}>{processing&&<strong>{reportT("processing")} </strong>}{reportT("privacy")}</p>
+      <details className="ocr-privacy-details"><summary>{t("ocr.title")}</summary><p className="ocr-note">{t("ocr.reassure")}</p></details>
+
+      {ocrQueue.length > 0 && (
+        <ul className="ocr-strip" aria-label="Selected photos">
+          {ocrQueue.map((item) => {
+            const canRetry =
+              !processing &&
+              (item.status === "error" || (item.status === "rejected" && item.kind === "pdf"));
+            return (
+              <li key={item.id} className="ocr-thumb">
+                <span className="ocr-thumb__imgwrap">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- blob: object URLs from local files can't go through next/image */}
+                  {item.previewUrl && <img src={item.previewUrl} alt={item.name} />}
+                  {!item.previewUrl && <span className="ocr-thumb__pdf" aria-hidden="true">PDF</span>}
+                  <button
+                    type="button"
+                    className="ocr-thumb__remove"
+                    onClick={() => removeOcrItem(item.id)}
+                    disabled={processing}
+                    aria-label={t("ocr.removePhoto", { name: item.name })}
+                  >
+                    ×
+                  </button>
+                </span>
+                <span className="ocr-thumb__name" title={item.name}>{item.name}</span>
+                <span className={`ocr-status ocr-status--${item.status}`} role="status">
+                  {item.status === "reading" && <span className="spinner" aria-hidden="true" />}
+                  {item.status === "done" && <span aria-hidden="true">✓ </span>}
+                  {(item.status === "error" || item.status === "rejected") && <span aria-hidden="true">✕ </span>}
+                  {t(`ocr.status.${item.status}`)}
+                </span>
+                {item.message && <span className="ocr-thumb__message">{item.message}</span>}
+                {canRetry && (
+                  <button
+                    type="button"
+                    className="ocr-thumb__retry"
+                    onClick={() => retryItem(item.id)}
+                    aria-label={t("ocr.retryAria", { name: item.name })}
+                  >
+                    {t("ocr.retry")}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {draftError && <p className="field__hint field__hint--error" role="alert">{draftError}</p>}
+
+      {ocrDrafts.length > 0 && (
+        <div className="ocr-drafts" aria-label="Reports read from photos — review before saving">
+          {ocrDrafts.map((d) => {
+            const draftTitle =
+              d.results.every((r) => r.testId)
+                ? deriveReportTitleForTests(d.results.map((r) => r.testId))
+                : deriveReportTitle(d.results.map((r) => ({ testName: byId(r.testId)?.name ?? r.testName })));
+            return (
+              <article key={d.id} className="draft-card">
+                <div className="draft-card__head">
+                  <h3 className="draft-card__title">{t("ocr.draft.review")}</h3>
+                  <span className={`draft-card__badge${d.edited ? " draft-card__badge--edited" : ""}`}>
+                    {d.edited ? t("ocr.draft.edited") : t("ocr.draft.new")}
+                  </span>
+                </div>
+
+                <p className="form-title-preview">
+                  {t("form.willSave")} <strong>{draftTitle}</strong>
+                </p>
+
+                <div className="draft-grid">
+                  <div>
+                    <label className="auth-card__label" htmlFor={`draft-date-${d.id}`}>{t("ocr.draft.dateLabel")}</label>
+                    <input
+                      id={`draft-date-${d.id}`}
+                      className="cell-input"
+                      type="date"
+                      value={d.reportDate}
+                      onChange={(e) => updateDraft(d.id, { reportDate: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="auth-card__label" htmlFor={`draft-lab-${d.id}`}>{t("ocr.draft.labLabel")}</label>
+                    <input
+                      id={`draft-lab-${d.id}`}
+                      className="cell-input"
+                      maxLength={120}
+                      placeholder={reportT("labPlaceholder")}
+                      value={d.labName ?? ""}
+                      onChange={(e) => updateDraft(d.id, { labName: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="draft-results-wrap">
+                  <table className="draft-results">
+                    <caption className="visually-hidden">{t("ocr.draft.resultsCaption")}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("ocr.draft.head.test")}</th>
+                        <th scope="col">{t("ocr.draft.head.value")}</th>
+                        <th scope="col">{t("ocr.draft.head.unit")}</th>
+                        <th scope="col">{t("ocr.draft.head.range")}</th>
+                        <th scope="col" className="visually-hidden">{t("ocr.draft.head.remove")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.results.map((r, i) => {
+                        const sanity = r.testId && r.value.trim() && isSanityWarning(r.testId, r.value, r.unit);
+                        return (
+                          <tr key={`${r.testId}-${i}`}>
+                            <th scope="row">
+                              <TestSelect
+                                value={r.testId}
+                                seedQuery={r.testName}
+                                placeholder={t("form.pickTest")}
+                                noMatchText={t("form.testNoMatch", { query: r.testName.trim() })}
+                                onChange={(t2) => onPickTest(d.id, i, t2)}
+                              />
+                              {sanity && <p className="result-row__hint" role="status">{t("error.sanity", { test: r.testName })}</p>}
+                            </th>
+                            <td>
+                              <input
+                                className="cell-input"
+                                aria-label={t("form.valueAria", { test: r.testName || "this test" })}
+                                maxLength={120}
+                                value={r.value}
+                                onChange={(e) => updateDraftResult(d.id, i, { value: e.target.value })}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                className="cell-input"
+                                aria-label={t("form.unitAria", { test: r.testName || "this test" })}
+                                maxLength={40}
+                                value={r.unit ?? ""}
+                                onChange={(e) => updateDraftResult(d.id, i, { unit: e.target.value })}
+                              />
+                            </td>
+                            <td>
+                              <input
+                                className="cell-input"
+                                aria-label={t("form.rangeAria", { test: r.testName || "this test" })}
+                                maxLength={120}
+                                value={r.referenceRange ?? ""}
+                                onChange={(e) => updateDraftResult(d.id, i, { referenceRange: e.target.value })}
+                              />
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="draft-results__remove"
+                                onClick={() => removeDraftResult(d.id, i)}
+                                aria-label={t("ocr.draft.removeResult", { index: i + 1 })}
+                              >
+                                ×
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="draft-card__actions">
+                  <button
+                    className="button button--primary"
+                    type="button"
+                    onClick={() => void saveDraft(d.id)}
+                    disabled={savingDraftId === d.id}
+                  >
+                    {savingDraftId === d.id ? t("form.saving") : t("ocr.draft.save")}
+                  </button>
+                  <button className="button" type="button" onClick={() => onDiscardDraft(d.id)} disabled={savingDraftId === d.id}>
+                    {t("ocr.draft.discard")}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      </div>}
+    </section>
+  );
+}

@@ -10,6 +10,7 @@
 // gates delivery server-side).
 import { useEffect, useRef, useState } from "react";
 import { Box, Text } from "@mantine/core";
+import { useTranslation } from "react-i18next";
 
 const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 
@@ -19,6 +20,7 @@ export interface TurnstileCaptchaProps {
 }
 
 export default function TurnstileCaptcha({ onToken, onError }: TurnstileCaptchaProps) {
+  const { t } = useTranslation("common");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [failed, setFailed] = useState(false);
   const widgetRef = useRef<HTMLDivElement | null>(null);
@@ -93,8 +95,8 @@ export default function TurnstileCaptcha({ onToken, onError }: TurnstileCaptchaP
     <Box>
       <div ref={widgetRef} />
       {failed && (
-        <Text size="sm" c="red" mt="xs">
-          CAPTCHA could not be loaded. Please refresh the page and try again.
+        <Text size="sm" c="red" mt="xs" role="alert">
+          {t("errors.captchaFailed")}
         </Text>
       )}
     </Box>

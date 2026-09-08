@@ -1,0 +1,312 @@
+"use client";
+
+// Add / edit report form (F7 redesign).
+// - No title field: the title is derived (panel-aware) from the picked tests.
+// - Horizontal result rows: Test name (wide) | Value | Unit | Reference range.
+//   Selecting a catalog test backfills unit + reference range and marks them
+//   "auto"; editing a field clears the auto mark. Rows can be added/removed.
+// - Sanity hints are advisory only and never block saving.
+// - Edit mode: `initial` prefills date/lab/notes/results from the stored
+//   report; rows resolve back to catalog ids via closestCatalog.
+// State is local; the parent submits via onSubmit(payload) (POST or PUT).
+
+import { useId, useMemo, useState, type FormEvent } from "react";
+import { TEST_CATALOG, byId, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { dateIso } from "./format";
+import { TestSelect } from "./TestSelect";
+import { t } from "@/lib/i18n/strings";
+import { reportT } from "@/lib/i18n/reports";
+
+// A result row carries a catalog `testId` (uniformity: every row must resolve
+// to a catalog entry). `testName` is the canonical catalog name at save time;
+// the parent maps rows to API ResultInput (testName/value/unit/referenceRange).
+// `unitAuto`/`rangeAuto` are UI-only: the field was backfilled from the catalog
+// and can be freely edited (which clears the auto mark).
+export type ReportResult = {
+  testId: string;
+  testName: string;
+  value: string;
+  unit?: string;
+  referenceRange?: string;
+};
+
+export type ReportPayload = {
+  title?: string;
+  reportDate: string;
+  labName?: string;
+  notes?: string;
+  results: ReportResult[];
+};
+
+export type ReportInitial = {
+  title?: string;
+  reportDate: string;
+  labName?: string | null;
+  notes?: string | null;
+  results: Array<Pick<ReportResult, "testName" | "value" | "unit" | "referenceRange">>;
+};
+
+type EditorRow = {
+  key: string;
+  testId: string;
+  testName: string;
+  value: string;
+  unit: string;
+  referenceRange: string;
+  unitAuto: boolean;
+  rangeAuto: boolean;
+};
+
+type AddReportFormProps = {
+  busy: boolean;
+  onSubmit: (payload: ReportPayload) => void;
+  onCancel: () => void;
+  /** Present in edit mode: the stored report's values, prefilled. */
+  initial?: ReportInitial;
+};
+
+const MAX_SUGGESTIONS = 8;
+const MAX_ROWS = 30;
+
+function rowKey(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `row-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function emptyRow(): EditorRow {
+  return { key: rowKey(), testId: "", testName: "", value: "", unit: "", referenceRange: "", unitAuto: false, rangeAuto: false };
+}
+
+export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFormProps) {
+  const listboxId = useId();
+
+  // Edit prefill: map stored rows back to catalog ids (uniformity).
+  const [rows, setRows] = useState<EditorRow[]>(() => {
+    if (initial) {
+      return initial.results.map((r) => {
+        const match = TEST_CATALOG.find((test) => [test.name, ...test.aliases].some((name) => name.toLowerCase() === r.testName.trim().toLowerCase()));
+        return {
+          key: rowKey(),
+          testId: match?.id ?? "",
+          testName: r.testName,
+          value: r.value,
+          unit: r.unit ?? "",
+          referenceRange: r.referenceRange ?? "",
+          unitAuto: false,
+          rangeAuto: false,
+        };
+      });
+    }
+    return [emptyRow()];
+  });
+  const [reportDate, setReportDate] = useState(() => initial?.reportDate ?? dateIso(0));
+  const [labName, setLabName] = useState(() => initial?.labName ?? "");
+  const [notes, setNotes] = useState(() => initial?.notes ?? "");
+  const [saveError, setSaveError] = useState("");
+  const [title, setTitle] = useState(initial?.title ?? "");
+
+  const suggestions = useMemo(() => TEST_CATALOG.slice(0, MAX_SUGGESTIONS), []);
+
+  function patchRow(key: string, patch: Partial<EditorRow>) {
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  }
+
+  function pickTest(key: string, test: CatalogTest) {
+    patchRow(key, {
+      testId: test.id,
+      testName: test.name,
+      unit: test.unit,
+      referenceRange: test.referenceRange,
+      unitAuto: test.unit !== "",
+      rangeAuto: true,
+    });
+  }
+
+  function addRow() {
+    setRows((prev) => (prev.length >= MAX_ROWS ? prev : [...prev, emptyRow()]));
+  }
+
+  function removeRow(key: string) {
+    setRows((prev) => prev.filter((r) => r.key !== key));
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) || reportDate > dateIso(0) || Number.isNaN(new Date(`${reportDate}T00:00:00`).getTime())) { setSaveError(reportT("dateError")); return; }
+    // Fully untouched rows are ignored; everything else must be complete.
+    const meaningful = rows.filter(
+      (r) => r.testId !== "" || r.testName.trim() !== "" || r.value.trim() !== "" || r.unit.trim() !== "" || r.referenceRange.trim() !== "",
+    );
+    if (meaningful.length === 0) return;
+    if (meaningful.some((r) => (!initial && (!r.testId || !byId(r.testId))) || !r.testName.trim() || !r.value.trim())) {
+      setSaveError(t("error.pickTests"));
+      return;
+    }
+    setSaveError("");
+    onSubmit({
+      ...(initial && title.trim() ? { title: title.trim() } : {}),
+      reportDate,
+      ...(labName.trim() ? { labName: labName.trim() } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      results: meaningful.map((r) => ({
+        testId: r.testId,
+        testName: r.testName,
+        value: r.value.trim(),
+        ...(r.unit.trim() ? { unit: r.unit.trim() } : {}),
+        ...(r.referenceRange.trim() ? { referenceRange: r.referenceRange.trim() } : {}),
+      })),
+    });
+  }
+
+  const titleTests = rows.filter((r) => r.testId).map((r) => r.testId);
+  const willSave = titleTests.length > 0 ? deriveReportTitleForTests(titleTests) : "";
+  const valid = !busy && reportDate && rows.some((r) => (r.testId || (initial && r.testName.trim())) && r.value.trim());
+
+  return (
+    <form className="app-form" onSubmit={handleSubmit} noValidate>
+      {initial && <p className="form-editing-note">{t("form.editingNote")}</p>}
+      {initial && <><label className="auth-card__label" htmlFor="report-title">{reportT("title")}</label><div className="field"><input id="report-title" value={title} maxLength={120} onChange={e=>setTitle(e.target.value)}/></div></>}
+
+      {willSave && !initial && (
+        <p className="form-title-preview">
+          {t("form.willSave")} <strong>{willSave}</strong>
+        </p>
+      )}
+
+      <label className="auth-card__label" htmlFor="reportDate">{t("form.dateLabel")}</label>
+      <div className="field reports-date-field">
+        <input
+          id="reportDate"
+          type="date"
+          value={reportDate}
+          onChange={(e) => setReportDate(e.target.value)}
+          required
+          max={dateIso(0)}
+        />
+      </div>
+      <div className="quick-chips" role="group" aria-label={t("form.quickDate")}>
+        <button type="button" className="chip-btn" onClick={() => setReportDate(dateIso(0))}>{t("form.today")}</button>
+        <button type="button" className="chip-btn" onClick={() => setReportDate(dateIso(1))}>{t("form.yesterday")}</button>
+      </div>
+
+      <label className="auth-card__label" htmlFor="labName">{t("form.labLabel")}</label>
+      <div className="field">
+        <input id="labName" maxLength={120} value={labName} placeholder={reportT("labPlaceholder")} aria-describedby="lab-example" onChange={(e) => setLabName(e.target.value)} />
+      </div>
+      <p id="lab-example" className="field__hint">{reportT("labExample")}</p>
+
+      <fieldset className="app-result-fieldset">
+        <legend>{t("form.resultsLegend")}</legend>
+
+        <div className="result-rows">
+          {rows.map((row, i) => {
+            const sanity = row.testId && row.value.trim() && isSanityWarning(row.testId, row.value, row.unit.trim() || undefined);
+            const shownName = row.testId ? row.testName : row.testName || t("form.testLabel");
+            return (
+              <div key={row.key} className="result-row">
+                <div className="result-row__cell result-row__cell--test">
+                  <span className="auth-card__label" id={`${listboxId}-label-${row.key}`}>{t("form.testLabel")}</span>
+                  {initial && !row.testId ? <div className="field"><input aria-label={reportT("unknown")} value={row.testName} maxLength={120} onChange={e=>patchRow(row.key,{testName:e.target.value})}/></div> : <TestSelect
+                    value={row.testId}
+                    seedQuery={row.testName}
+                    suggestions={suggestions}
+                    labelledBy={`${listboxId}-label-${row.key}`}
+                    placeholder={t("form.testPlaceholder")}
+                    noMatchText={t("form.testNoMatch", { query: row.testName.trim() })}
+                    changeAria={t("form.changeTest", { name: shownName })}
+                    clearAria={t("form.pickTest")}
+                    onChange={(t2) => {
+                      if (t2) pickTest(row.key, t2);
+                      else patchRow(row.key, { testId: "", testName: "", unit: "", referenceRange: "", unitAuto: false, rangeAuto: false });
+                    }}
+                  />}
+                </div>
+                <div className="result-row__cell">
+                  <label className="auth-card__label" htmlFor={`row-value-${row.key}`}>{t("form.valueLabel")}</label>
+                  <div className="field">
+                    <input
+                      id={`row-value-${row.key}`}
+                      aria-label={t("form.valueAria", { test: shownName })}
+                      maxLength={120}
+                      value={row.value}
+                      onChange={(e) => patchRow(row.key, { value: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="result-row__cell">
+                  <label className="auth-card__label" htmlFor={`row-unit-${row.key}`}>
+                    {t("form.unitLabel")}
+                    {row.unitAuto && <span className="auto-badge" title={t("form.autoAria")} aria-label={t("form.autoAria")}>{t("form.autoBadge")}</span>}
+                  </label>
+                  <div className="field">
+                    <input
+                      id={`row-unit-${row.key}`}
+                      className={row.unitAuto ? "cell-input--auto" : undefined}
+                      aria-label={t("form.unitAria", { test: shownName })}
+                      maxLength={40}
+                      value={row.unit}
+                      onChange={(e) => patchRow(row.key, { unit: e.target.value, unitAuto: false })}
+                    />
+                  </div>
+                </div>
+                <div className="result-row__cell">
+                  <label className="auth-card__label" htmlFor={`row-range-${row.key}`}>
+                    {t("form.rangeLabel")}
+                    {row.rangeAuto && <span className="auto-badge" title={t("form.autoAria")} aria-label={t("form.autoAria")}>{t("form.autoBadge")}</span>}
+                  </label>
+                  <div className="field">
+                    <input
+                      id={`row-range-${row.key}`}
+                      className={row.rangeAuto ? "cell-input--auto" : undefined}
+                      aria-label={t("form.rangeAria", { test: shownName })}
+                      maxLength={120}
+                      value={row.referenceRange}
+                      onChange={(e) => patchRow(row.key, { referenceRange: e.target.value, rangeAuto: false })}
+                    />
+                  </div>
+                </div>
+                <div className="result-row__cell result-row__cell--remove">
+                  <button
+                    type="button"
+                    className="result-row__remove"
+                    onClick={() => removeRow(row.key)}
+                    aria-label={`${t("form.removeRow")} ${i + 1}`}
+                  >
+                    ×
+                  </button>
+                </div>
+
+                {sanity && (
+                  <p className="result-row__hint" role="status">
+                    {t("error.sanity", { test: row.testName })}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <button className="button result-rows__add" type="button" onClick={addRow} disabled={rows.length >= MAX_ROWS}>
+          {t("form.addRow")}
+        </button>
+      </fieldset>
+
+      <label className="auth-card__label" htmlFor="notes">{t("form.notesLabel")}</label>
+      <div className="field">
+        <textarea id="notes" maxLength={2000} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </div>
+
+      {saveError && <p className="field__hint field__hint--error" role="alert">{saveError}</p>}
+
+      <div className="form-actions">
+        <button className="button button--primary app-card__submit" type="submit" disabled={!valid}>
+          {busy ? t("form.saving") : t("form.save")}
+        </button>
+        <button className="button app-card__submit" type="button" onClick={onCancel} disabled={busy}>
+          {t("form.cancel")}
+        </button>
+      </div>
+      <p className="auth-card__note">{t("form.syntheticNote")}</p>
+    </form>
+  );
+}

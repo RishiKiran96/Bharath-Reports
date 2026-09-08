@@ -1,0 +1,23 @@
+-- Role/grant template. Fill in real role names; NO passwords here.
+-- Run manually as a superuser / schema owner. Never auto-run from the server.
+--
+--   CREATE ROLE br_runtime WITH LOGIN ... ;   -- password supplied out-of-band
+--   CREATE ROLE br_migrate WITH LOGIN ... ;   -- password supplied out-of-band
+--
+-- Runtime role: DML only on data tables, read-only on audit, no DDL.
+--   GRANT USAGE ON SCHEMA br TO br_runtime;
+--   GRANT SELECT, INSERT, UPDATE, DELETE ON
+--     br.invitations, br.users, br.otp_challenges, br.sessions,
+--     br.persons, br.reports, br.results, br.consents, br.rate_buckets,
+--     br.family_links TO br_runtime;
+--   GRANT SELECT ON br.subscriptions TO br_runtime;
+--   GRANT SELECT, INSERT, UPDATE, DELETE ON br.ocr_monthly_usage TO br_runtime;
+--   REVOKE INSERT, UPDATE, DELETE ON br.subscriptions FROM br_runtime;
+--   GRANT SELECT, INSERT ON br.audit_events TO br_runtime;
+--   GRANT SELECT ON br.schema_migrations TO br_runtime;
+--   Grant each new table explicitly; no blanket privileges on future tables.
+--   REVOKE UPDATE, DELETE ON br.audit_events FROM br_runtime;
+--   REVOKE CREATE ON SCHEMA br FROM br_runtime;
+--
+-- Migration role: owns schema and applies versioned migrations only.
+--   GRANT ALL ON SCHEMA br TO br_migrate;

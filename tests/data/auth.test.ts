@@ -3,6 +3,7 @@ import { _setSupabaseBrowserForTests } from "@/lib/supabase/browser";
 import { createMockSupabase, type MockSupabase } from "../mocks/supabase";
 import {
   isIndianMobile,
+  normalizePhone,
   requestOtp,
   verifyOtp,
 } from "@/lib/data/auth";
@@ -21,6 +22,14 @@ describe("isIndianMobile", () => {
     expect(isIndianMobile("+91 78765 43210")).toBe(true);
     expect(isIndianMobile("1234567890")).toBe(false); // must start 6-9
     expect(isIndianMobile("+91 98765 4321")).toBe(false);
+  });
+});
+
+describe("normalizePhone", () => {
+  it("returns the canonical E.164 form used by both OTP and invite RPCs", () => {
+    expect(normalizePhone("98765 43210")).toBe("+919876543210");
+    expect(normalizePhone("+91 98765 43210")).toBe("+919876543210");
+    expect(normalizePhone("invalid")).toBe("invalid");
   });
 });
 

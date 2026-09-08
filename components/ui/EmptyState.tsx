@@ -55,7 +55,7 @@ export default function EmptyState({
   if (isEmojiVariant) {
     return (
       <Wrapper {...wrapperProps}>
-        <Stack align="center" gap="md">
+        <Stack align="center" gap="md" role="status" aria-live="polite">
           {renderVisual()}
           <Text size="xl" fw={600}>
             {title}
@@ -74,7 +74,7 @@ export default function EmptyState({
   return (
     <Wrapper {...wrapperProps}>
       <Center py="xl">
-        <Stack align="center" gap="md">
+        <Stack align="center" gap="md" role="status" aria-live="polite">
           {renderVisual()}
           <Stack align="center" gap="xs">
             <Title order={3}>{title}</Title>

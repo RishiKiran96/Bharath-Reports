@@ -34,26 +34,26 @@ import { describeError } from "@/lib/data/errors";
 import { isSupportedLanguage } from "@/lib/i18n/config";
 import type { BloodGroup, Relationship, Sex } from "@/lib/domain/types";
 
-const RELATIONSHIP_OPTIONS: { value: Relationship; label: string }[] = [
-  { value: "self", label: "Myself" },
-  { value: "spouse", label: "Spouse" },
-  { value: "parent", label: "Parent" },
-  { value: "child", label: "Child" },
-  { value: "sibling", label: "Sibling" },
-  { value: "grandparent", label: "Grandparent" },
-  { value: "other", label: "Other" },
-];
+function relationshipOptions(t: (k: string) => string): { value: Relationship; label: string }[] {
+  const values: Relationship[] = ["self", "spouse", "parent", "child", "sibling", "grandparent", "other"];
+  return values.map((v) => ({ value: v, label: t(`relationship.${v}`) }));
+}
 
-const SEX_OPTIONS: { value: Sex | ""; label: string }[] = [
-  { value: "", label: "Prefer not to say" },
-  { value: "female", label: "Female" },
-  { value: "male", label: "Male" },
-  { value: "other", label: "Other" },
-];
+function sexOptions(t: (k: string) => string): { value: Sex | ""; label: string }[] {
+  return [
+    { value: "", label: t("common:options.sexPreferNot") },
+    { value: "female", label: t("common:options.sexFemale") },
+    { value: "male", label: t("common:options.sexMale") },
+    { value: "other", label: t("common:options.sexOther") },
+  ];
+}
 
-const BLOOD_OPTIONS: { value: BloodGroup | ""; label: string }[] = [
-  "", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-",
-].map((v) => ({ value: v as BloodGroup | "", label: v === "" ? "Unknown" : v }));
+function bloodOptions(t: (k: string) => string): { value: BloodGroup | ""; label: string }[] {
+  return ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((v) => ({
+    value: v as BloodGroup | "",
+    label: v === "" ? t("common:options.unknown") : v,
+  }));
+}
 
 export default function NewPersonPage() {
   const { t, i18n } = useTranslation(["family", "common"]);
@@ -159,7 +159,7 @@ export default function NewPersonPage() {
             />
             <Select
               label={t("family:form.relationship")}
-              data={RELATIONSHIP_OPTIONS}
+              data={relationshipOptions(t)}
               {...form.getInputProps("relationship")}
             />
             <DateInput
@@ -172,12 +172,12 @@ export default function NewPersonPage() {
             <Group grow>
               <Select
                 label={t("family:form.sex")}
-                data={SEX_OPTIONS}
+                data={sexOptions(t)}
                 {...form.getInputProps("sex")}
               />
               <Select
                 label={t("family:form.bloodGroup")}
-                data={BLOOD_OPTIONS}
+                data={bloodOptions(t)}
                 searchable
                 {...form.getInputProps("blood_group")}
               />

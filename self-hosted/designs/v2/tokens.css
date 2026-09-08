@@ -1,0 +1,80 @@
+/* Hallmark · pre-emit critique: P5 H4 E5 S4 R5 V5
+   Hallmark · genre: editorial · macrostructure: Long Document · theme: Almanac
+   nav: N6 masthead · footer: Ft4 colophon · tone: soft/editorial · anchor hue: 245 (slate)
+   enrichment: none (typography only) */
+:root {
+  --color-paper:    oklch(94%   0.008 245);
+  --color-paper-2:  oklch(91%   0.010 245);
+  --color-paper-3:  oklch(86%   0.012 240);
+  --color-rule:     oklch(74%   0.012 240);
+  --color-rule-2:   oklch(38%   0.018 240);
+  --color-muted:    oklch(46%   0.014 245);
+  --color-neutral:  oklch(28%   0.016 245);
+  --color-ink-2:    oklch(20%   0.018 245);
+  --color-ink:      oklch(16%   0.020 245);
+  --color-accent:   oklch(38%   0.135 250);
+  --color-accent-ink: oklch(40% 0.13 250);
+  --color-focus:    oklch(38%   0.135 250);
+
+  --font-display: "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body:    "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-label:   "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-mono:    "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-brand:   "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+
+  --text-xs:   0.75rem;
+  --text-sm:   0.8125rem;
+  --text-base: 1rem;
+  --text-md:   1.0625rem;
+  --text-lg:   1.25rem;
+  --text-xl:   1.5rem;
+  --text-2xl:  1.875rem;
+  --text-display:   clamp(2.25rem, 3.5vw + 1rem, 3.75rem);
+  --text-display-s: clamp(1.5rem, 2vw + 1rem, 2.25rem);
+
+  --lh-tight:  1.1;
+  --lh-snug:   1.22;
+  --lh-normal: 1.5;
+
+  --tracking-display: -0.014em;
+  --tracking-tight:   -0.005em;
+  --tracking-label:   0.06em;
+
+  --space-3xs: 0.125rem;
+  --space-2xs: 0.25rem;
+  --space-xs:  0.5rem;
+  --space-sm:  0.75rem;
+  --space-md:  1rem;
+  --space-lg:  1.5rem;
+  --space-xl:  2rem;
+  --space-2xl: 3rem;
+  --space-3xl: 4.5rem;
+  --space-4xl: 6.5rem;
+
+  --section-gap: 4.5rem;
+  --measure: 62ch;
+  --page-max: 72rem;
+  --page-gutter: clamp(1.25rem, 4vw, 3rem);
+
+  --rule-hair: 0.5px;
+  --rule-fine: 1px;
+
+  --radius-card: 0;
+  --radius-pill: 0;
+  --radius-input: 0;
+  --rule-card: 1px;
+  --shadow-card: none;
+
+  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in:     cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long:  420ms;
+
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-modal: 400;
+}

@@ -1,5 +1,8 @@
 {
   "ageYears": "{{age}} yrs",
+  "dobLabel": "DOB {{date}}",
+  "dobNotSet": "DOB not set",
+  "bloodLabel": "Blood {{group}}",
   "childAccount": "Child",
   "addMember": "Add family member",
   "addMemberHint": "Child or adult",

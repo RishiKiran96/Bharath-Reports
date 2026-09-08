@@ -20,6 +20,22 @@ const noStoreHeaders = {
   value: "private, no-store",
 };
 
+// Route groups are filesystem-only and do not appear in the URL. Keep this
+// explicit list in sync with app/(app) and app/(auth): medical data is fetched
+// client-side, but neither a signed-in shell nor an invite-bearing auth page
+// should be retained by a browser or intermediary cache.
+const privateShellRoutes = [
+  "/dashboard/:path*",
+  "/people/:path*",
+  "/search/:path*",
+  "/settings/:path*",
+  "/export/:path*",
+  "/help/:path*",
+  "/onboarding/:path*",
+  "/login/:path*",
+  "/start/:path*",
+];
+
 const nextConfig: NextConfig = {
   async headers() {
     return [
@@ -36,11 +52,12 @@ const nextConfig: NextConfig = {
         source: "/api/:path*",
         headers: [noStoreHeaders],
       },
-      // The authenticated shell must never be stored by an intermediary.
-      {
-        source: "/app/:path*",
+      // The authenticated shell and invite-bearing auth flows must never be
+      // stored by an intermediary. `app/(app)` is not a URL prefix.
+      ...privateShellRoutes.map((source) => ({
+        source,
         headers: [noStoreHeaders],
-      },
+      })),
     ];
   },
 };

@@ -30,10 +30,12 @@ import { describeError } from "@/lib/data/errors";
 import type { BloodGroup, Person } from "@/lib/domain/types";
 import { BRAND } from "@/lib/theme";
 
-const BLOOD_OPTIONS: { value: string; label: string }[] = ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((v) => ({
-  value: v,
-  label: v === "" ? "Unknown" : v,
-}));
+function bloodOptions(t: (k: string) => string): { value: string; label: string }[] {
+  return ["", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map((v) => ({
+    value: v,
+    label: v === "" ? t("common:options.unknown") : v,
+  }));
+}
 
 function dateToInput(value?: string | null): Date | null {
   return value ? new Date(`${value}T00:00:00`) : null;
@@ -160,7 +162,7 @@ export default function SummaryPage() {
       return {
         id: r.id,
         title: r.name,
-        subtitle: r.diagnosed_on ? `Diagnosed ${r.diagnosed_on}` : undefined,
+        subtitle: r.diagnosed_on ? t("summary:diagnosedLabel", { date: r.diagnosed_on }) : undefined,
         badge: { label: r.status === "resolved" ? t("summary:resolved") : t("summary:active"), color: r.status === "resolved" ? "gray" : "plum" },
         raw: r as unknown as Record<string, unknown>,
       };
@@ -278,7 +280,7 @@ export default function SummaryPage() {
           <Text fw={600}>{t("summary:bloodGroup")}</Text>
           <Select
             value={person.blood_group ?? ""}
-            data={BLOOD_OPTIONS}
+            data={bloodOptions(t)}
             w={160}
             aria-label={t("summary:bloodGroup")}
             onChange={async (v) => {

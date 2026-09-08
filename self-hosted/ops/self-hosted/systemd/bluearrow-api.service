@@ -1,0 +1,35 @@
+[Unit]
+Description=Bharath Reports API (Fastify compiled)
+After=network.target
+
+[Service]
+Type=simple
+User=bluearrow
+Group=bluearrow
+# Immutable release: /opt/bluearrow/releases/<id>/api ; /opt/bluearrow/current -> <id>
+WorkingDirectory=/opt/bluearrow/current/api
+# Verified 2026-09-06 against api build: tsc emits dist/src/server.js
+# (tsconfig includes src+tests), npm start uses the same path.
+ExecStart=/usr/bin/node dist/src/server.js
+# Restart=on-failure only: crash-looping on config errors is worse than staying
+# down for inspection. Bounded retries, then systemd gives up and pages an
+# operator; no automatic unbounded restart on a shared host.
+Restart=on-failure
+RestartSec=5s
+StartLimitBurst=5
+StartLimitIntervalSec=60
+Environment=PORT=4102
+Environment=HOST=127.0.0.1
+# Root-owned, root-readable only (0600 root:root). systemd (root) loads it;
+# the bluearrow user has NO direct read access. No migration credentials here.
+EnvironmentFile=/etc/bluearrow/api.env
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/tmp
+# No startup migrations. Migrations run only as a separate, explicitly
+# approved operator invocation with its own credentials (see OPERATIONS.md).
+
+[Install]
+WantedBy=multi-user.target

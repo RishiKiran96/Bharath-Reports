@@ -2,11 +2,11 @@
 
 > **Codename:** Project Blue Arrow
 > **Public brand:** Bharath Reports
-> **Status:** Pre-launch. Brand/domain/runtime decisions are settled; the static landing page and a local Supabase schema/RLS foundation exist, while authentication and product flows are not yet implemented. The binding next product move is `UP0` in the upstream reuse plan.
+> **Status:** Paused pre-launch. The project will resume as a single-VPS self-hosted application; Vercel and Supabase are not part of the future implementation.
 > **Owner/founder:** Rishi Kiran (resident doctor), Vijayawada, Andhra Pradesh, India
 > **This document synthesises 9 ChatGPT/Codex working sessions.** Full raw transcripts are in `output/chatgpt-shares/`.
 >
-> **Hosting update (2026-08-20):** [`docs/architecture/ADR-002-vercel-supabase.md`](docs/architecture/ADR-002-vercel-supabase.md) supersedes older Cloudflare Pages/Workers and VPS-app plans. Canonical now: Wix DNS, Vercel public/static + client-rendered Next.js shell at `app.bharathreports.com`, direct browser-to-Supabase Pro Mumbai for health data, VPS static apex only. Vercel must not process medical payloads under the current DPA boundary.
+> **Hosting decision (2026-09-02):** [`docs/architecture/ADR-003-single-vps-self-hosted.md`](docs/architecture/ADR-003-single-vps-self-hosted.md) supersedes ADR-002 for future work. Bharath Reports will run entirely on the registered `bharathreports` VPS: Nginx, Next.js, a project-owned API/auth layer, and private PostgreSQL. Preserve the Vercel/Supabase branches as reference only. When work resumes, start a new self-hosted branch from pre-cloud commit `7699a0a`; do not reset, delete, or force-push existing history.
 
 ---
 
@@ -16,9 +16,8 @@ Bharath Reports is a mobile-first, personal + family health-record platform for 
 The product promise is **"text records free; report images never required"** — users type in lab values,
 prescriptions and notes, and manage profiles for themselves, children and elderly parents under one
 account. The internal codename is **Blue Arrow**. The `.com` domain is owned and verified. A
-plum–mauve brand system, a one-page landing prototype, and a locally tested Supabase schema/RLS foundation are done. The current plan is an invitation-only
-30–50-person pilot in Vijayawada built on Vercel Next.js (Mumbai `bom1`) + Supabase Pro (Mumbai), with
-OTP login via MSG91/DLT. Production infrastructure starts with synthetic data only.
+plum–mauve brand system and a one-page landing prototype are done. The previous Vercel/Supabase implementation is retained only as reference. The resumed plan is an invitation-only
+30–50-person pilot in Vijayawada on one self-managed VPS, with a project-owned API/authentication layer, private PostgreSQL, and OTP login via MSG91/DLT. Development begins with synthetic data only.
 
 ---
 

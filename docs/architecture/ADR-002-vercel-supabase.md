@@ -1,6 +1,6 @@
 # ADR-002 — Wix DNS + Vercel Mumbai + Supabase Mumbai
 
-- **Status:** Accepted; supersedes ADR-001
+- **Status:** Superseded by ADR-003 (2026-09-02); retained as historical context only
 - **Date:** 2026-08-20
 - **Decision owner:** Founder
 - **Orchestrator:** GPT-5.6 Sol

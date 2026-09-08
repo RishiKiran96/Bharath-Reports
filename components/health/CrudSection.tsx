@@ -69,6 +69,8 @@ export default function CrudSection({ config }: { config: CrudSectionConfig }) {
   const [formOpen, setFormOpen] = useState(false);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<unknown | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = async () => {
     try {
@@ -103,7 +105,7 @@ export default function CrudSection({ config }: { config: CrudSectionConfig }) {
   const save = async () => {
     const payload = config.fromForm(values);
     if (payload === null) {
-      setError("Invalid details");
+      setError(t("errors.invalidInput"));
       return;
     }
     setBusy(true);
@@ -124,16 +126,18 @@ export default function CrudSection({ config }: { config: CrudSectionConfig }) {
   };
 
   const remove = async (row: unknown) => {
-    if (!window.confirm("Delete this record?")) return;
-    setBusy(true);
+    if (!deleteTarget) return;
+    setDeleting(true);
     setError(null);
     try {
       await config.remove(String((row as { id: string }).id));
+      setDeleteTarget(null);
       await load();
     } catch (err) {
       setError(t(describeError(err).key));
+      setDeleteTarget(null);
     } finally {
-      setBusy(false);
+      setDeleting(false);
     }
   };
 
@@ -182,10 +186,10 @@ export default function CrudSection({ config }: { config: CrudSectionConfig }) {
                     {rec.badge.label}
                   </Badge>
                 )}
-                <ActionIcon variant="subtle" color="plum" aria-label="Edit" onClick={() => openEdit(rec.raw)}>
+                <ActionIcon variant="subtle" color="plum" aria-label={t("actions.edit")} onClick={() => openEdit(rec.raw)}>
                   <IconPencil size={16} />
                 </ActionIcon>
-                <ActionIcon variant="subtle" color="red" aria-label="Delete" onClick={() => void remove(rec.raw)}>
+                <ActionIcon variant="subtle" color="red" aria-label={t("actions.delete")} onClick={() => setDeleteTarget(rec.raw)}>
                   <IconTrash size={16} />
                 </ActionIcon>
               </Group>
@@ -194,7 +198,7 @@ export default function CrudSection({ config }: { config: CrudSectionConfig }) {
         </Stack>
       )}
 
-      <Modal opened={formOpen} onClose={() => setFormOpen(false)} title={editing ? "Edit" : config.addTitle} centered>
+      <Modal opened={formOpen} onClose={() => setFormOpen(false)} title={editing ? t("actions.edit") : config.addTitle} centered>
         <Stack gap="sm">
           {config.fields.map((field) => {
             const value = values[field.key] ?? "";
@@ -247,6 +251,20 @@ export default function CrudSection({ config }: { config: CrudSectionConfig }) {
             </Button>
             <Button loading={busy} onClick={() => void save()}>
               {t("actions.save")}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal opened={deleteTarget !== null} onClose={() => setDeleteTarget(null)} title={t("confirm.deleteTitle")} centered>
+        <Stack gap="md">
+          <Text size="sm">{t("confirm.deleteBody")}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setDeleteTarget(null)}>
+              {t("actions.cancel")}
+            </Button>
+            <Button color="red" loading={deleting} onClick={() => void remove(deleteTarget)}>
+              {t("actions.delete")}
             </Button>
           </Group>
         </Stack>

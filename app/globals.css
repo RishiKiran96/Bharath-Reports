@@ -187,3 +187,38 @@ img { display: block; max-width: 100%; height: auto; }
   .hero__quote { transition: none; transform: none; }
   .button, .nav-edge__cta, .text-link, .field { transition: none; }
 }
+
+/* ── Authenticated app shell accessibility ─────────────────── */
+.br-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 9999;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--mantine-color-plum-9, #1F0A0D);
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-160%);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.br-skip-link:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+/* Keyboard focus is always visible on interactive app-shell controls. */
+.mantine-Stack:has(a):focus-visible,
+.mantine-AppShell-root a:focus-visible,
+.mantine-AppShell-root button:focus-visible {
+  outline: 2px solid var(--mantine-color-plum-7, #5D494E);
+  outline-offset: 2px;
+}
+#main-content:focus-visible {
+  outline: none;
+}

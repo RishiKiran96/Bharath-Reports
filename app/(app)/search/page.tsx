@@ -53,18 +53,25 @@ export default function SearchPage() {
     <Stack gap="lg">
       <PageHeader title={t("nav:search")} icon={IconSearch} />
       <TextInput
-        placeholder="Search reports, medicines, conditions, allergies…"
+        placeholder={t("common:searchPlaceholder")}
         value={query}
         onChange={(e) => void run(e.currentTarget.value)}
         size="lg"
         radius="lg"
         leftSection={<IconSearch size={18} />}
-        aria-label="Search"
+        aria-label={t("a11y.searchLabel")}
         autoFocus
       />
 
       {error && <Alert color="red">{error}</Alert>}
-      {loading && <Loader color="plum" size="sm" />}
+      {loading && (
+        <Group role="status" aria-live="polite" gap="xs">
+          <Loader color="plum" size="sm" aria-hidden="true" />
+          <Text size="sm" c="dimmed">
+            {t("common:status.loading")}
+          </Text>
+        </Group>
+      )}
 
       {searched && !loading && hits.length === 0 && (
         <EmptyState

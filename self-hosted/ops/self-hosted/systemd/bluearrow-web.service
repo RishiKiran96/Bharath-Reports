@@ -1,0 +1,35 @@
+[Unit]
+Description=Bharath Reports web (Next.js standalone)
+After=network.target bluearrow-api.service
+Wants=bluearrow-api.service
+
+[Service]
+Type=simple
+User=bluearrow
+Group=bluearrow
+# Immutable release: /opt/bluearrow/releases/<id>/web ; /opt/bluearrow/current -> <id>
+WorkingDirectory=/opt/bluearrow/current/web
+# CONTRACT-TO-VERIFY with F1/package-artifact.sh: canonical release puts the
+# standalone server.js at web/server.js (with .next/static and public/ INSIDE
+# the standalone serving root). Update here if F1 changes this.
+ExecStart=/usr/bin/node server.js
+# Restart=on-failure with bounded retries (see bluearrow-api.service notes).
+Restart=on-failure
+RestartSec=5s
+StartLimitBurst=5
+StartLimitIntervalSec=60
+Environment=PORT=4101
+Environment=HOSTNAME=127.0.0.1
+# Root-owned, root-readable only (0600 root:root). systemd (root) loads it;
+# the bluearrow user has NO direct read access to this file. No secrets below.
+EnvironmentFile=/etc/bluearrow/web.env
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/tmp
+# MemoryMax intentionally unset: Next.js standalone needs headroom; set only
+# after capacity review on the shared host. Do not restart unrelated services.
+
+[Install]
+WantedBy=multi-user.target

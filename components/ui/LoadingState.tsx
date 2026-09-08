@@ -15,9 +15,9 @@ export interface LoadingStateProps {
 export default function LoadingState({ message = "Loading…", hint }: LoadingStateProps) {
   return (
     <Container size="xl" py="md">
-      <Center h={200}>
+      <Center h={200} role="status" aria-live="polite">
         <Stack align="center" gap="xs">
-          <Loader size="lg" color="plum" />
+          <Loader size="lg" color="plum" aria-hidden="true" />
           <Text>{message}</Text>
           {hint && (
             <Text size="sm" c="dimmed">

@@ -19,13 +19,15 @@ export interface ResultRowDraft {
   flag: "" | ResultFlag;
 }
 
-export const FLAG_OPTIONS: { value: "" | ResultFlag; label: string }[] = [
-  { value: "", label: "No flag" },
-  { value: "normal", label: "Normal" },
-  { value: "high", label: "High" },
-  { value: "low", label: "Low" },
-  { value: "abnormal", label: "Abnormal" },
-];
+export function flagOptions(t: (k: string) => string): { value: "" | ResultFlag; label: string }[] {
+  return [
+    { value: "", label: t("form.noFlag") },
+    { value: "normal", label: t("flag.normal") },
+    { value: "high", label: t("flag.high") },
+    { value: "low", label: t("flag.low") },
+    { value: "abnormal", label: t("flag.abnormal") },
+  ];
+}
 
 let rowKeyCounter = 0;
 export function newRow(): ResultRowDraft {
@@ -100,7 +102,7 @@ export default function ResultRowsEditor({ rows, onChange }: ResultRowsEditorPro
                 <Select
                   label={index === 0 ? t("form.flag") : undefined}
                   aria-label={t("form.flag")}
-                  data={FLAG_OPTIONS}
+                  data={flagOptions(t)}
                   value={row.flag}
                   clearable
                   onChange={(v) => update(row.key, { flag: (v as ResultFlag) ?? "" })}
@@ -110,7 +112,7 @@ export default function ResultRowsEditor({ rows, onChange }: ResultRowsEditorPro
             <ActionIcon
               color="red"
               variant="subtle"
-              aria-label={`Remove ${row.test_name || "result"}`}
+              aria-label={t("form.removeResult")}
               onClick={() => remove(row.key)}
               mt={index === 0 ? 26 : undefined}
               style={{ marginTop: 26 }}
