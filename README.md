@@ -70,4 +70,4 @@ has been reviewed and replaced.
 
 ## License
 
-This project is licensed under the **Business Source License 1.1** (BUSL-1.1) — see the [LICENSE](LICENSE) file.
+Bharath Reports uses an **open-core licensing model**. Privacy verification tools use Apache-2.0, selected data collection and processing libraries use AGPL-3.0-only with a commercial alternative, and the remaining project-owned source uses the [Bharath Reports Source-Available License](LICENSE). See the [licensing scope and terms](LICENSING.md), [privacy commitments](PRIVACY.md) and [contributor agreement](CLA.md).

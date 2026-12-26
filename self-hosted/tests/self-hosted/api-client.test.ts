@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Tests for the typed same-origin API client. Node's built-in test runner
 // with native TypeScript type stripping (Node >= 22.13).
 import assert from "node:assert/strict";

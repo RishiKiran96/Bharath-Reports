@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Binary medical-plane architecture test (Gate A3 / threat T0 foundation).
 //
 // Proves, from source, the required boundary:

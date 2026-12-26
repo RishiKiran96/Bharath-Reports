@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 export function newToken(bytes = 32): string {

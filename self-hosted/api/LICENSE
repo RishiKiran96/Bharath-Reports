@@ -1,0 +1,41 @@
+Bharath Reports Source-Available License 1.0 (BR-SAL-1.0)
+Copyright (c) Rishi Kiran, trading as Bharath Reports.
+
+1. Scope
+This license applies to original Bharath Reports material in releases
+designated under this license, except files expressly covered by another
+license in LICENSING.md or their own notices. Third-party material remains
+subject to its own terms. Previously granted licenses, including the Business
+Source License 1.1 conversion commitments for prior releases, remain effective.
+
+2. Public grant
+The copyright holder grants anyone a worldwide, royalty-free, nonexclusive
+right to read, inspect and privately copy this material, and to build, run and
+make private changes strictly as necessary for independent privacy verification,
+security research, or preparing contributions to Bharath Reports. Such execution
+must be confined to a controlled non-production environment using synthetic
+data or data the researcher is independently authorized to use. You may publish
+findings and submit patches to the copyright holder. Preserve copyright,
+attribution and license notices. This grant does not restrict statutory rights.
+
+3. Reserved rights
+Except as expressly granted above or under applicable law, no permission is
+granted to operate the software in production (including personal, internal
+or third-party deployments), offer it as a hosted or managed service,
+redistribute the covered source or binaries, or commercially exploit the
+covered material. Such activities require a separate written license from
+the copyright holder. No trademark rights are granted. The copyright holder
+may offer other licenses or future versions on different terms.
+
+4. Termination
+Rights under this license terminate upon material breach. They are reinstated
+if the breach is cured within 30 days of written notice, unless the copyright
+holder has previously notified you of a material breach of this license.
+
+5. Warranty and liability
+To the extent permitted by applicable law, the material is supplied AS IS,
+without warranties or conditions of any kind, express or implied, including
+merchantability, fitness for a particular purpose and noninfringement. To the
+extent permitted by applicable law, the copyright holder is not liable for
+damages arising from use of the material. Nothing limits liability or rights
+that cannot lawfully be limited.

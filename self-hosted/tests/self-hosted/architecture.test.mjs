@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Architecture source scans over the ACTIVE frontend graph only.
 // Archived/baseline dirs (archive/, build/, worker/, db/, examples/, scripts/,
 // tools/, original-copies/) are excluded by design and never scanned here.

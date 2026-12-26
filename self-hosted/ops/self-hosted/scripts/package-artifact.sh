@@ -89,6 +89,11 @@ cp -r "$SRC_API/dist" "$TMP/api/dist"
 cp -r "$SRC_API/migrations" "$TMP/api/migrations"
 cp "$SRC_API/package.json" "$SRC_API/package-lock.json" "$TMP/api/"
 
+# Include the component license map and texts in distributable release artifacts.
+cp "$SRC_WEB/LICENSE" "$SRC_WEB/LICENSING.md" "$SRC_WEB/THIRD_PARTY_NOTICES.md" "$TMP/"
+cp -r "$SRC_WEB/LICENSES" "$TMP/LICENSES"
+cp "$SRC_API/LICENSE" "$SRC_API/LICENSING.md" "$TMP/api/"
+
 # --- api node_modules: production dependencies installed on the packaging host.
 if [ "$FIXTURE" = "1" ]; then
   [ -d "$SRC_API/node_modules" ] || fail "fixture mode needs a prebuilt $SRC_API/node_modules (fake tree for tests only)"
