@@ -48,4 +48,4 @@ Legacy root `HANDOVER.md`, `PROJECT.md`, `build/`, `worker/`, `db/`, `drizzle/`,
 
 The SSH auth gate and skill diagnostics could not reach `bharathreports` on 2026-09-06. No server inspection or mutation has succeeded in this session. Do not treat dated capacity/port notes as live facts. Restore SSH access, inspect the shared host, then approve isolated staging before deployment.
 
-License: [BUSL-1.1](LICENSE). Preserve third-party attribution for any reused code.
+See the [open-core licensing policy](LICENSING.md) for Apache-2.0, AGPL-3.0-only and source-available components, commercial licensing, and third-party attribution.

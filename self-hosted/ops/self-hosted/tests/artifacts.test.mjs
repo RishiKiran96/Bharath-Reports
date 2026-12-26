@@ -46,10 +46,12 @@ test('template lint passes separately from release readiness',()=>assert.equal(r
 test('packaging rejects traversal and refuses overwrites; fixture cannot pass readiness',()=>{
   const src=mkdtempSync(join(tmpdir(),'bluearrow-source-')), dest=mkdtempSync(join(tmpdir(),'bluearrow-pack-'));
   for(const p of ['.next/standalone/server.js','.next/static/chunk.js','public/logo.svg','api/dist/src/server.js','api/dist/src/migrate.js','api/migrations/001_init.sql','api/node_modules/pg/package.json'])put(src,p);
+  for (const p of ['LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md', 'LICENSES/Apache-2.0.txt', 'LICENSES/AGPL-3.0-only.txt', 'api/LICENSE', 'api/LICENSING.md']) put(src,p);
   put(src,'api/package.json','{"private":true}');put(src,'api/package-lock.json','{}');
   const env={FIXTURE_TEST_ONLY:'1',SOURCE_DIR:src.replaceAll('\\','/')};
   assert.equal(run('package-artifact.sh', [ '../bad', dest ], env).status, 1);
   assert.equal(run('package-artifact.sh',['unit-package',dest],env).status,0);
+  for (const p of ['LICENSE', 'LICENSING.md', 'THIRD_PARTY_NOTICES.md', 'LICENSES/Apache-2.0.txt', 'LICENSES/AGPL-3.0-only.txt', 'api/LICENSE', 'api/LICENSING.md']) assert.equal(readFileSync(join(dest,'unit-package',p),'utf8'), readFileSync(join(src,p),'utf8'));
   assert.equal(run('package-artifact.sh',['unit-package',dest],env).status,1);
   assert.equal(readiness(join(dest,'unit-package')).status,1);
 });

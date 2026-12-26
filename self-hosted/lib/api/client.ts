@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Typed same-origin API client for the Bharath Reports synthetic slice.
 // Shapes mirror docs/self-hosting/API-CONTRACT.md exactly; do not drift.
 // Browser-only constraints: credentials 'same-origin', cache 'no-store',

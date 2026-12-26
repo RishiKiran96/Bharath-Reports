@@ -129,8 +129,14 @@ Mantine, Supabase JS, i18next, Tabler icons, Medplum types). Their notices and
 license terms apply as distributed with each package. Exact pins are locked in
 `package-lock.json`.
 
+The self-hosted web and API lockfiles also identify dependency licenses.
+In particular, bundled Sharp/libvips platform packages include LGPL-3.0-or-later
+material and caniuse-lite is CC-BY-4.0. Preserve the dependency license files
+and satisfy applicable source/attribution obligations when distributing binaries.
+The PDF parser, Fastify, PostgreSQL client and Zod use their respective
+package licenses. Third-party dependencies are outside the project's
+commercial relicensing grant.
+
 ## License of this project
 
-Bharath Reports is licensed under the Business Source License 1.1 (BUSL-1.1) —
-see [LICENSE](LICENSE). The upstream components incorporated into this project
-retain the license terms above and are used in compliance with them.
+Bharath Reports uses the open-core licensing policy described in [LICENSING.md](LICENSING.md). The upstream components incorporated into this project retain their original license terms and notices.

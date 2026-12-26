@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // OCR photo extraction — memory-only pipeline. Photos are NEVER stored: they
 // are decoded, sniffed, size-bounded and sent to the OpenCode Go gateway
 // entirely in process memory, then discarded when the response is sent. No

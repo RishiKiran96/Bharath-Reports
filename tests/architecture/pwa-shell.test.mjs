@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // PW1 PWA-shell architecture test.
 //
 // Proves, from source, that the project ships a SAFE, installable PWA shell:

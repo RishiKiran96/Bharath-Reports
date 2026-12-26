@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Pure grouping / filtering / summary helpers for the WAVE-8 care centers
 // (diabetes + hypertension tabs). No React, no network, no persistence — the
 // component saves through the parent's onSave (existing report API) and this

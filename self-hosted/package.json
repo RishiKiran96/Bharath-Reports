@@ -2,7 +2,7 @@
   "name": "bharath-reports",
   "version": "0.2.0-selfhosted.1",
   "private": true,
-  "license": "BUSL-1.1",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=22.13.0"
   },
