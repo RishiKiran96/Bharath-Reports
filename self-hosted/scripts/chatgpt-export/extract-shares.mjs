@@ -4,7 +4,8 @@
  *
  * Usage:
  *   node scripts/chatgpt-export/extract-shares.mjs [url ...]
- *   node scripts/chatgpt-export/extract-shares.mjs --file links.txt
+ *   node scripts/chatgpt-export/extract-shares.mjs --file /path/to/private-links.txt
+ * Keep share URLs and the link list outside the repository.
  *
  * Writes per-chat JSON + Markdown under output/chatgpt-shares/
  */
@@ -16,18 +17,6 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
 const OUT_DIR = path.join(ROOT, "output", "chatgpt-shares");
-
-const DEFAULT_LINKS = [
-  "https://chatgpt.com/share/6a85c0d5-65e0-83e9-b9a1-2310518c9892",
-  "https://chatgpt.com/share/6a85c100-8c38-83ee-af3a-e5750e573802",
-  "https://chatgpt.com/share/6a85c114-e92c-83ee-a315-0c2f72068db9",
-  "https://chatgpt.com/share/6a85c12f-4e84-83ee-a7a0-9ac9e6c1a0b0",
-  "https://chatgpt.com/share/6a85c13d-dae4-83ee-b791-c5cbeb427095",
-  "https://chatgpt.com/share/6a85c14c-4214-83ee-b4bc-9291fa4ef2a7",
-  "https://chatgpt.com/share/6a85c18b-a2ac-83e8-aa4a-bb1ba15d7086",
-  "https://chatgpt.com/share/6a85bff5-14b8-83ee-8810-0cb3a42252bf",
-  "https://chatgpt.com/share/6a85c122-75e4-83ee-b7f7-b645fddc7b4c",
-];
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
@@ -55,7 +44,7 @@ function parseArgs(argv) {
       if (t && !t.startsWith("#") && t.includes("chatgpt.com/share/")) urls.push(t);
     }
   }
-  return [...new Set(urls.length ? urls : DEFAULT_LINKS)];
+  return [...new Set(urls)];
 }
 
 function sleep(ms) {
@@ -311,6 +300,11 @@ function shareIdFromUrl(url) {
 
 async function main() {
   const urls = parseArgs(process.argv.slice(2));
+  if (!urls.length) {
+    console.error("No links supplied. Pass URLs or --file /path/to/private-links.txt.");
+    process.exitCode = 1;
+    return;
+  }
   fs.mkdirSync(OUT_DIR, { recursive: true });
 
   console.log(`Extracting ${urls.length} ChatGPT share link(s)...`);
