@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Pool } from 'pg';
 import { formatAgentModelRef } from './config.js';
-import { createGithubIssue, resolveGithubAuthToken } from './github.js';
+import { createGithubIssue, queueGithubIssue, resolveGithubAuthToken } from './github.js';
 import { safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
 import type { AppConfig } from './config.js';
 import type { DbPool } from './db.js';
@@ -1091,6 +1091,11 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
     const existing = await loadFeedback(id);
     if (!existing) return reply.code(404).send(err('not_found'));
     if (!existing.github_issue_number) return reply.code(409).send(err('no_github_issue'));
+    try {
+      const token = await resolveGithubAuthToken(config);
+      if (!token) return reply.code(503).send(err('github_unavailable'));
+      await queueGithubIssue(config, token, existing.github_issue_number);
+    } catch { return reply.code(502).send(err('github_failed')); }
     await db.query(
       "UPDATE br.product_feedback SET agent_authorized=true, agent_job_queued_at=now(), updated_at=now() WHERE id=$1",
       [id],
