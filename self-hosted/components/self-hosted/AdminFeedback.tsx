@@ -158,28 +158,34 @@ export default function AdminFeedback({
   }>({ key: "", items: [], total: 0, error: null, triageCounts: {} });
   const [unreadCount, setUnreadCount] = useState(initialUnreadCount);
   const unreadRef = useRef(initialUnreadCount);
-  const [agentCatalogue, setAgentCatalogue] = useState<{ models: AdminModelOption[]; defaults: Record<AgentRole, string>; triage?: AdminAgentModels["triage"] } | null>(null);
-  const [settingsDrafts, setSettingsDrafts] = useState<Partial<Record<AgentRole, string>>>({});
-  const [settingsBusy, setSettingsBusy] = useState<AgentRole | null>(null);
-  const [settingsMessages, setSettingsMessages] = useState<Partial<Record<AgentRole, string>>>({});
+  const fallbackDefaults = { implementation: "opencode-go/deepseek-v4.1-flash", review: "opencode-go/deepseek-v4.1-flash", orchestration: "opencode-go/deepseek-v4.1-flash" };
+  type SettingsKey = AgentRole | `${AgentRole}:fallback`;
+  const [agentCatalogue, setAgentCatalogue] = useState<{ models: AdminModelOption[]; defaults: Record<AgentRole, string>; fallbacks: Record<AgentRole, string>; triage?: AdminAgentModels["triage"] } | null>(null);
+  const [settingsDrafts, setSettingsDrafts] = useState<Partial<Record<SettingsKey, string>>>({});
+  const [settingsBusy, setSettingsBusy] = useState<SettingsKey | null>(null);
+  const [settingsMessages, setSettingsMessages] = useState<Partial<Record<SettingsKey, string>>>({});
 
-  async function saveSettingsRole(role: AgentRole) {
-    const defaults = agentCatalogue?.defaults ?? FALLBACK_DEFAULTS;
-    const draft = settingsDrafts[role] ?? defaults[role];
+  async function saveSettingsRole(role: AgentRole, fallback = false) {
+    const key: SettingsKey = fallback ? `${role}:fallback` : role;
+    const defaults = fallback ? (agentCatalogue?.fallbacks ?? fallbackDefaults) : (agentCatalogue?.defaults ?? FALLBACK_DEFAULTS);
+    const draft = settingsDrafts[key] ?? defaults[role];
     if (settingsBusy !== null || draft === defaults[role]) return;
-    setSettingsBusy(role);
-    setSettingsMessages((prev) => ({ ...prev, [role]: undefined }));
+    setSettingsBusy(key);
+    setSettingsMessages((prev) => ({ ...prev, [key]: undefined }));
     try {
-      const result = await client.adminSetDefaultAgentModel(draft, role);
-      setAgentCatalogue((prev) => (prev ? { ...prev, defaults: { ...prev.defaults, [role]: result.defaultModel } } : prev));
-      setSettingsDrafts((prev) => ({ ...prev, [role]: undefined }));
-      setSettingsMessages((prev) => ({ ...prev, [role]: `${role} default set to ${result.defaultModel}.` }));
+      const result = fallback ? await client.adminSetFallbackAgentModel(draft, role) : await client.adminSetDefaultAgentModel(draft, role);
+      setAgentCatalogue((prev) => prev ? { ...prev,
+        defaults: fallback ? prev.defaults : { ...prev.defaults, [role]: result.defaultModel },
+        fallbacks: fallback ? { ...prev.fallbacks, [role]: result.defaultModel } : prev.fallbacks,
+      } : prev);
+      setSettingsDrafts((prev) => ({ ...prev, [key]: undefined }));
+      setSettingsMessages((prev) => ({ ...prev, [key]: `${role} ${fallback ? "fallback" : "default"} set to ${result.defaultModel}.` }));
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) {
         onUnauthorized();
         return;
       }
-      setSettingsMessages((prev) => ({ ...prev, [role]: adminErrorText(err) }));
+      setSettingsMessages((prev) => ({ ...prev, [key]: adminErrorText(err) }));
     } finally {
       setSettingsBusy(null);
     }
@@ -194,6 +200,7 @@ export default function AdminFeedback({
           setAgentCatalogue({
             models: data.models,
             defaults: data.defaults ?? { ...FALLBACK_DEFAULTS, implementation: data.defaultModel },
+            fallbacks: data.fallbacks ?? { implementation: "opencode-go/deepseek-v4.1-flash", review: "opencode-go/deepseek-v4.1-flash", orchestration: "opencode-go/deepseek-v4.1-flash" },
             triage: data.triage,
           });
         }
@@ -422,6 +429,32 @@ export default function AdminFeedback({
                     {settingsMessages[role]}
                   </span>
                 )}
+              </div>
+            </div>
+          );
+        })}
+        <p className="admin-github__status">When a Codex subscription reaches its usage limit, Kattappa uses the selected OpenCode Go fallback for that role.</p>
+        {ROLE_LABELS.map(({ role, label }) => {
+          const key: SettingsKey = `${role}:fallback`;
+          const defaults = agentCatalogue?.fallbacks ?? fallbackDefaults;
+          const draft = settingsDrafts[key] ?? defaults[role];
+          const options = (agentCatalogue?.models ?? []).filter((model) => model.provider === "opencode-go");
+          return (
+            <div className="admin-form__row" key={key}>
+              <div className="admin-field">
+                <label htmlFor={`admin-kattappa-fallback-${role}`}>{label} fallback model</label>
+                <select id={`admin-kattappa-fallback-${role}`} value={draft}
+                  onChange={(event) => setSettingsDrafts((prev) => ({ ...prev, [key]: event.target.value }))}
+                  disabled={settingsBusy !== null || options.length === 0}>
+                  {modelOptgroups(options)}
+                </select>
+              </div>
+              <div className="admin-filter-actions">
+                <button type="button" className="admin-btn admin-btn--ghost" onClick={() => saveSettingsRole(role, true)}
+                  disabled={settingsBusy !== null || draft === defaults[role] || options.length === 0}>
+                  {settingsBusy === key ? "Saving…" : "Set fallback"}
+                </button>
+                {settingsMessages[key] && <span className="admin-inline-status" role="status">{settingsMessages[key]}</span>}
               </div>
             </div>
           );

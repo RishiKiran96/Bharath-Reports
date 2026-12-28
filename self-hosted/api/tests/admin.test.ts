@@ -172,3 +172,20 @@ it('optionally creates a GitHub issue only after explicit confirmation', async (
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   } finally { fetchSpy.mockRestore(); await app.close(); await db.end(); }
 });
+
+it('configures OpenCode Go fallbacks separately from primary agent models', async () => {
+  const { db, app, origin, secret } = await setup();
+  try {
+    const { cookie, headers } = await login(app, origin, secret);
+    const cookies = { '__Host-br_admin': cookie };
+    const primary = await app.inject({ method: 'PUT', url: '/api/v1/admin/agent-models/default', headers, cookies, payload: { role: 'review', model: 'codex/gpt-6.3-astra' } });
+    expect(primary.statusCode).toBe(200);
+    const fallback = await app.inject({ method: 'PUT', url: '/api/v1/admin/agent-models/default', headers, cookies, payload: { role: 'review', model: 'opencode-go/glm-5.4', fallback: true } });
+    expect(fallback.statusCode).toBe(200);
+    const models = await app.inject({ method: 'GET', url: '/api/v1/admin/agent-models', cookies });
+    expect(models.json().defaults.review).toBe('codex/gpt-6.3-astra');
+    expect(models.json().fallbacks.review).toBe('opencode-go/glm-5.4');
+    const invalid = await app.inject({ method: 'PUT', url: '/api/v1/admin/agent-models/default', headers, cookies, payload: { role: 'review', model: 'codex/gpt-6.3-astra', fallback: true } });
+    expect(invalid.statusCode).toBe(400);
+  } finally { await app.close(); await db.end(); }
+});

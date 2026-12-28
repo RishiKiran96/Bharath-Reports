@@ -296,9 +296,9 @@ async function createIssueForRow(
   const authorized = plan.category === 'bug' &&
     plan.confidence >= 0.8 &&
     jobsLastHour < config.triageMaxAgentJobsPerHour &&
-    issuesToday <= config.triageMaxIssuesPerDay;
+    issuesToday < config.triageMaxIssuesPerDay;
   const labels = plan.category === 'bug'
-    ? ['feedback', 'kattappa:queued', `severity:${plan.severity}`, 'auto-triaged']
+    ? ['feedback', ...(authorized ? ['kattappa:queued', 'kattappa:authorized'] : []), `severity:${plan.severity}`, 'auto-triaged']
     : ['feedback', 'backlog', `severity:${plan.severity}`, 'auto-triaged'];
   const title = `[Feedback] ${safeIssueLabel(row.category)} on ${safeIssueLabel(row.page)}`;
   const body = [
