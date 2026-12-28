@@ -1513,3 +1513,12 @@
     scroll-behavior: auto !important;
   }
 }
+
+.admin-resolution-timeline { list-style: none; margin: 0; padding: 0 0 0 1rem; border-left: 2px solid var(--admin-rule); display: grid; gap: .45rem; }
+.admin-resolution-timeline li { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; font-size: .85rem; }
+.admin-resolution-timeline strong { text-align: right; overflow-wrap: anywhere; font-weight: 600; }
+
+.admin-resolution-timeline li { position: relative; }
+.admin-resolution-timeline li::before { content: ""; position: absolute; top: .45em; left: -1.3rem; width: .5rem; height: .5rem; border-radius: 50%; background: var(--admin-rule-strong); }
+.admin-resolution-timeline li[data-progress="done"]::before { background: #26835c; }
+.admin-resolution-timeline li[data-progress="active"]::before { background: #2563eb; box-shadow: 0 0 0 3px #2563eb25; }

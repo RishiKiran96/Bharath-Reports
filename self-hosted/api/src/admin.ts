@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Pool } from 'pg';
 import { formatAgentModelRef } from './config.js';
+import { readFeedbackResolution } from './feedback-resolution.js';
 import { createGithubIssue, queueGithubIssue, resolveGithubAuthToken } from './github.js';
 import { safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
 import type { AppConfig } from './config.js';
@@ -1012,6 +1013,39 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
     );
     await auditAdmin(admin, req, fallback ? 'agent.fallback_model.set' : 'agent.default_model.set', 'setting', key, { role, model: qualified });
     return reply.send(fallback ? { defaultModel: qualified, fallbacks: { [role]: qualified } } : { defaultModel: qualified, defaults: { [role]: qualified } });
+  });
+
+  app.get('/api/v1/admin/feedback/:id/resolution', async (req, reply) => {
+    const admin = await requireAdmin(req, reply);
+    if (!admin) return;
+    const { id } = req.params as { id?: string };
+    if (!id || id.length > 100) return reply.code(400).send(err('bad_request'));
+    const existing = await loadFeedback(id);
+    if (!existing) return reply.code(404).send(err('not_found'));
+    const issue = existing.duplicate_of_issue_number ?? existing.github_issue_number ?? null;
+    const resolution = await readFeedbackResolution(issue);
+    let pullRequestState: string | null = null;
+    let pullRequestUrl: string | null = null;
+    if (resolution.job?.prNumber && config.githubRepo) {
+      const number = resolution.job.prNumber;
+      pullRequestUrl = `https://github.com/${config.githubRepo}/pull/${number}`;
+      try {
+        const token = await resolveGithubAuthToken(config);
+        if (token) {
+          const response = await fetch(`https://api.github.com/repos/${config.githubRepo}/pulls/${number}`, {
+            headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'BharathReports-ControlCentre' },
+            redirect: 'error', signal: AbortSignal.timeout(5000),
+          });
+          if (response.ok) {
+            const pr = await response.json() as { merged?: boolean; state?: string; draft?: boolean };
+            pullRequestState = pr.merged ? 'merged' : pr.state === 'closed' ? 'closed' : pr.draft ? 'draft' : 'open';
+          }
+        }
+      } catch { /* Snapshot remains usable when GitHub is unreachable. */ }
+    }
+    return reply.send({ ...resolution, issueNumber: issue, pullRequestState, pullRequestUrl,
+      triageStatus: existing.triage_status, agentAuthorized: Boolean(existing.agent_authorized),
+      feedbackStatus: existing.status });
   });
 
   app.patch('/api/v1/admin/feedback/:id', async (req, reply) => {
