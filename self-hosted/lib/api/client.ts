@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 // Typed same-origin API client for the Bharath Reports synthetic slice.
 // Shapes mirror docs/self-hosting/API-CONTRACT.md exactly; do not drift.
 // Browser-only constraints: credentials 'same-origin', cache 'no-store',
@@ -417,6 +416,12 @@ export class ApiClient {
     });
   }
 
+  adminSetFallbackAgentModel(model: string, role: AgentRole, signal?: AbortSignal) {
+    return this.request<{ defaultModel: string }>("/admin/agent-models/default", {
+      method: "PUT", json: { model, role, fallback: true }, signal,
+    });
+  }
+
   adminCreateGithubIssue(id: string, signal?: AbortSignal) {
     return this.request<{ item: AdminFeedbackItem; issueUrl: string }>(
       `/admin/feedback/${encodeURIComponent(id)}/github`,
@@ -806,6 +811,7 @@ export type AdminAgentModels = {
   opencodeGoModels: string[];
   codexModels: string[];
   defaults: Record<AgentRole, string>;
+  fallbacks?: Record<AgentRole, string>;
   defaultModel: string;
   triage?: {
     enabled: boolean;
