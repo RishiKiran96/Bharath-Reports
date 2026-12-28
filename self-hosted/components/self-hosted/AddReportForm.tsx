@@ -138,7 +138,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     const meaningful = rows.filter(
       (r) => r.testId !== "" || r.testName.trim() !== "" || r.value.trim() !== "" || r.unit.trim() !== "" || r.referenceRange.trim() !== "",
     );
-    if (meaningful.length === 0) return;
+    if (meaningful.length === 0) { setSaveError(t("error.pickTests")); return; }
     if (meaningful.some((r) => (!initial && (!r.testId || !byId(r.testId))) || !r.testName.trim() || !r.value.trim())) {
       setSaveError(t("error.pickTests"));
       return;
@@ -161,7 +161,6 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
 
   const titleTests = rows.filter((r) => r.testId).map((r) => r.testId);
   const willSave = titleTests.length > 0 ? deriveReportTitleForTests(titleTests) : "";
-  const valid = !busy && reportDate && rows.some((r) => (r.testId || (initial && r.testName.trim())) && r.value.trim());
 
   return (
     <form className="app-form" onSubmit={handleSubmit} noValidate>
@@ -300,7 +299,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
       {saveError && <p className="field__hint field__hint--error" role="alert">{saveError}</p>}
 
       <div className="form-actions">
-        <button className="button button--primary app-card__submit" type="submit" disabled={!valid}>
+        <button className="button button--primary app-card__submit" type="submit" disabled={busy}>
           {busy ? t("form.saving") : t("form.save")}
         </button>
         <button className="button app-card__submit" type="button" onClick={onCancel} disabled={busy}>

@@ -170,7 +170,10 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
   const [processing, setProcessing] = useState(false);
   const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
-  const [draftError, setDraftError] = useState<string | null>(null);
+  // Save failures are tagged with the draft they belong to so the message
+  // renders on that draft's card, beside its Save button — rendering it once
+  // above the drafts list left it off-screen and the tap looked dead.
+  const [draftError, setDraftError] = useState<{ draftId: string; message: string } | null>(null);
   const previewUrls = useRef<Set<string>>(new Set());
   const filesRef = useRef<Map<string, File>>(new Map());
   // Current OCR run controller. Aborted on unmount (logout/session reset /
@@ -373,23 +376,23 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     const draft = ocrDrafts.find((d) => d.id === id);
     if (!draft) return;
     if (draft.results.length === 0 || draft.results.some((r) => !r.testId || !byId(r.testId))) {
-      setDraftError(t("error.pickTests"));
+      setDraftError({ draftId: id, message: t("error.pickTests") });
       return;
     }
     if (draft.results.some((r) => !r.value.trim())) {
-      setDraftError(t("ocr.error.emptyValue"));
+      setDraftError({ draftId: id, message: t("ocr.error.emptyValue") });
       return;
     }
     if (draft.source && draft.results.some((r) => !r.unit?.trim())) {
-      setDraftError(t("ocr.error.deviceUnit"));
+      setDraftError({ draftId: id, message: t("ocr.error.deviceUnit") });
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.reportDate) || draft.reportDate > dateIso(0)) {
-      setDraftError(t("ocr.error.badDate"));
+      setDraftError({ draftId: id, message: t("ocr.error.badDate") });
       return;
     }
     if (draft.measurementTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.measurementTime)) {
-      setDraftError(t("ocr.error.badTime"));
+      setDraftError({ draftId: id, message: t("ocr.error.badTime") });
       return;
     }
     setSavingDraftId(id);
@@ -399,11 +402,13 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       if (mountedRef.current) setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
     } catch (e) {
       if (!mountedRef.current) return;
-      setDraftError(
-        e instanceof ApiClientError && e.status === 401
-          ? t("ocr.error.session")
-          : t("ocr.draft.saveError"),
-      );
+      setDraftError({
+        draftId: id,
+        message:
+          e instanceof ApiClientError && e.status === 401
+            ? t("ocr.error.session")
+            : t("ocr.draft.saveError"),
+      });
     } finally {
       if (mountedRef.current) setSavingDraftId(null);
     }
@@ -447,6 +452,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   function onPickTest(draftId: string, index: number, test: CatalogTest | null) {
+    setDraftError(null);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId
@@ -558,8 +564,6 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           })}
         </ul>
       )}
-
-      {draftError && <p className="field__hint field__hint--error" role="alert">{draftError}</p>}
 
       {ocrDrafts.length > 0 && (
         <div className="ocr-drafts" aria-label={t("ocr.drafts.label")}>
@@ -692,6 +696,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
 
                 {d.source && <button className="button" type="button" onClick={() => addDraftResult(d.id)} disabled={d.results.length >= 30 || savingDraftId === d.id}>{t("form.addRow")}</button>}
 
+                {draftError?.draftId === d.id && <p className="field__hint field__hint--error" role="alert">{draftError.message}</p>}
                 <div className="draft-card__actions">
                   <button
                     className="button button--primary"

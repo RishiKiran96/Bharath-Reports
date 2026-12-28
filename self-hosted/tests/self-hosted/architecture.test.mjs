@@ -316,6 +316,30 @@ test("OCR draft review stacks on mobile without widening the page (source regres
   assert.match(ocr, /onClick=\{\(\) => void saveDraft\(d\.id\)\}/);
 });
 
+test("Save report explains validation instead of silently doing nothing (source regression)", () => {
+  const form = readFileSync(join("components", "self-hosted", "AddReportForm.tsx"), "utf8");
+  const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
+
+  // Typed form: Save must stay tappable so handleSubmit can surface why the
+  // report cannot be saved yet (a test typed but not picked from the list
+  // previously left the button disabled with no explanation). Only an
+  // in-flight save disables it.
+  assert.ok(!form.includes("disabled={!valid}"), "Save report must not be silently disabled while the form is incomplete");
+  assert.match(form, /type="submit" disabled=\{busy\}/);
+  assert.match(form, /if \(meaningful\.length === 0\) \{ setSaveError\(t\("error\.pickTests"\)\); return; \}/);
+  assert.match(form, /meaningful\.some\(\(r\) => \(!initial && \(!r\.testId \|\| !byId\(r\.testId\)\)\)/);
+
+  // OCR draft: the failure is tagged with its draft and rendered on that
+  // draft's card beside the Save button, not once above the drafts list
+  // where a tap at the bottom of a long card never sees it.
+  assert.match(ocr, /setDraftError\(\{ draftId: id, message: t\("error\.pickTests"\) \}\)/);
+  assert.match(ocr, /draftError\?\.\s*draftId === d\.id/);
+  assert.ok(ocr.indexOf("draftError?.draftId === d.id") > ocr.indexOf("draft-card__actions") - 200, "draft error must render at the card actions");
+  assert.ok(!ocr.includes("{draftError && <p"), "draft error must not render as a lone message above the drafts list");
+  // Picking a test clears the stale guidance, like every other draft edit.
+  assert.match(ocr, /function onPickTest\(draftId: string, index: number, test: CatalogTest \| null\) \{\s*setDraftError\(null\);/);
+});
+
 test("consent version recorded as pilot-v1 with affirmative checkbox", () => {
   const page = readFileSync(join("app", "records", "records-view.tsx"), "utf8");
   assert.match(page, /version:\s*"pilot-v1"/);
