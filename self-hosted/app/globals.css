@@ -335,23 +335,43 @@ textarea { min-height: 52px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ── OCR draft review cards ────────────────────────────────── */
-.ocr-drafts { display: grid; gap: var(--space-lg); margin-top: var(--space-xl); }
-.draft-card { padding: var(--space-lg); border: var(--rule-fine) solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper); }
+.ocr-drafts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); margin-top: var(--space-xl); }
+.draft-card { min-width: 0; padding: var(--space-lg); border: var(--rule-fine) solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper); }
 .draft-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; }
 .draft-card__title { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: var(--text-md); }
 .draft-card__badge { display: inline-block; padding: 2px var(--space-sm); border: 1px solid var(--color-rule-2); border-radius: var(--radius-pill); font-size: var(--text-xs); font-weight: 700; color: var(--color-muted); }
 .draft-card__badge--edited { border-color: var(--color-accent); color: var(--color-accent); }
-.draft-grid { display: grid; grid-template-columns: 1fr; gap: 0 var(--space-md); }
-.draft-results-wrap { margin-top: var(--space-md); overflow-x: auto; }
+.draft-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-md); }
+.draft-grid > * { min-width: 0; }
+.draft-results-wrap { min-width: 0; margin-top: var(--space-md); overflow-x: auto; }
 .draft-results { width: 100%; min-width: 480px; border-collapse: collapse; font-size: var(--text-sm); }
 .draft-results th { padding: var(--space-2xs) var(--space-xs); text-align: left; font-size: var(--text-xs); font-weight: 700; letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-muted); }
 .draft-results td, .draft-results th[scope="row"] { padding: var(--space-2xs) var(--space-xs); border-top: var(--rule-hair) solid var(--color-rule); }
 .draft-results th[scope="row"] { font-size: var(--text-sm); font-weight: 700; color: var(--color-ink); letter-spacing: normal; text-transform: none; }
-.cell-input { width: 100%; min-height: 40px; border: 1px solid var(--color-rule); border-radius: 8px; background: var(--color-paper); padding: 0 var(--space-sm); font-size: var(--text-sm); color: var(--color-ink); }
+.cell-input { width: 100%; min-width: 0; min-height: 40px; border: 1px solid var(--color-rule); border-radius: 8px; background: var(--color-paper); padding: 0 var(--space-sm); font-size: var(--text-sm); color: var(--color-ink); }
 .cell-input:hover { border-color: var(--color-neutral); }
 .cell-input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .draft-card__actions { display: flex; gap: var(--space-sm); flex-wrap: wrap; margin-top: var(--space-md); }
 @media (min-width: 60rem) { .draft-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* OCR drafts on narrow screens: stack each extracted test row full-width
+   instead of forcing the 480px desktop table (and horizontal scroll).
+   Same inputs/handlers — only the presentation changes; the thead stays
+   available to assistive tech via the visually-hidden treatment while
+   sighted users get the per-cell label from data-label. */
+@media (max-width: 640px) {
+  .draft-results-wrap { overflow-x: visible; }
+  .draft-results, .draft-results tbody { display: block; min-width: 0; }
+  .draft-results thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .draft-results tbody tr { display: block; position: relative; padding: var(--space-sm); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-input); background: var(--color-paper); }
+  .draft-results tbody tr + tr { margin-top: var(--space-sm); }
+  .draft-results tbody th[scope="row"], .draft-results tbody td { display: block; width: 100%; padding: var(--space-2xs) 0; border-top: 0; }
+  .draft-results tbody th[scope="row"] { padding-right: 44px; }
+  .draft-results tbody [data-label]::before { content: attr(data-label); display: block; margin-bottom: var(--space-2xs); font-size: var(--text-xs); font-weight: 700; letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--color-muted); }
+  .draft-results tbody td.draft-results__remove-cell { position: absolute; top: var(--space-xs); right: var(--space-xs); width: auto; padding: 0; }
+  .draft-results .combo__option { flex-wrap: wrap; }
+  .draft-results .combo__alias { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* ── F7: records two-column layout + tabs ──────────────────── */
 .records-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); align-items: start; }
