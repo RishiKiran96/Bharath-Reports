@@ -16,26 +16,23 @@ import { PlanCard } from "@/components/self-hosted/PlanCard";
 import CareCenter from "@/components/self-hosted/CareCenter";
 import ChangeBriefing from "@/components/self-hosted/ChangeBriefing";
 import TestHistoryPanel from "@/components/self-hosted/TestHistoryPanel";
-import { buildTestHistories, changeBriefing } from "@/components/self-hosted/report-insights";
+import { buildTestHistories, changeBriefing, flagOf, parseRange, parseValue } from "@/components/self-hosted/report-insights";
 import { shareReportCard, openReportBook } from "@/components/self-hosted/report-output";
-import { dateIso, dateVariants } from "@/components/self-hosted/format";
+import { dateIso, dateVariants, deriveReportTitle } from "@/components/self-hosted/format";
 import { byId, conditionSynonymsFor, deriveReportTitleForTests } from "@/lib/data/tests-catalog";
+import { careOnlySummary } from "@/lib/data/dashboard";
 import { setLanguage, type AppLang } from "@/lib/preferences/language";
 import { useLanguage } from "@/lib/preferences/use-language";
 import { t } from "@/lib/i18n/strings";
 import { planText } from "@/lib/i18n/plans";
 import { reportT } from "@/lib/i18n/reports";
+import { Feedback } from "@/components/self-hosted/Feedback";
+import { ProductTour } from "@/components/self-hosted/ProductTour";
 import { Modal } from "@/components/self-hosted/Modal";
 
 type LoadState = "loading" | "ready" | "error";
 type Lang = AppLang;
 type Tab = "all" | "family" | "diabetes" | "hypertension" | "plan";
-
-const GREETING_WORDS: Record<Lang, string> = {
-  en: "Hi",
-  te: "Namaskaram",
-  kn: "Namaskara",
-};
 
 const LANG_LABELS: Record<Lang, string> = {
   en: "EN",
@@ -80,7 +77,7 @@ export default function RecordsPage() {
   // Greeting language. Persisted via lib/preferences/language (the ONLY
   // browser persistence in the app — never health/report data). Loaded on mount.
   const { lang, ready: languageReady } = useLanguage();
-  const greetingWord = GREETING_WORDS[lang];
+  const greetingWord = t("records.greeting.word");
 
   // Tabs + share code (in-memory only; nothing persisted).
   const [tab, setTab] = useState<Tab>("all");
@@ -155,7 +152,7 @@ export default function RecordsPage() {
     acRef.current?.abort();
     abortOps();
     hardResetState();
-    router.replace("/login");
+    router.replace("/login?expired=1");
   }, [abortOps, hardResetState, router]);
 
   const logout = useCallback(async () => {
@@ -170,13 +167,16 @@ export default function RecordsPage() {
     abortOps();
 
     hardResetState();
-    // Own signal, distinct from any read/mutation controller, so a slow reply
-    // can never be mistaken for fresh work and unmount can cancel it cleanly.
-    const ac = new AbortController();
+    // Timeout signal, distinct from any read/mutation controller, so a slow
+    // reply can never be mistaken for fresh work — and a hung logout POST
+    // cannot strand the user on the wiped screen forever.
     try {
-      await client.logout(ac.signal);
+      await client.logout(AbortSignal.timeout(10_000));
     } catch {
-      /* best-effort: state already cleared, redirect regardless */
+      // A persistent session may still be valid if the network call failed.
+      // Suppress automatic sign-in on this login visit so the user can retry.
+      router.replace("/login?logout=failed");
+      return;
     }
     router.replace("/login");
   }, [abortOps, client, hardResetState, router]);
@@ -208,7 +208,7 @@ export default function RecordsPage() {
       if (e instanceof ApiClientError && e.status === 401) {
         hardResetState();
         setSessionExpired(true);
-        router.replace("/login");
+        router.replace("/login?expired=1");
         return;
       }
       setLoadState("error");
@@ -261,6 +261,7 @@ export default function RecordsPage() {
       if (ac.signal.aborted) return;
       setSelf(person);
       setPeople([person]);setSelectedPersonId(person.id);
+      setTab("all");
       setProfileSaved(true);
       setShowReportForm(false);
     } catch (e) {
@@ -268,7 +269,7 @@ export default function RecordsPage() {
       if (e instanceof ApiClientError && e.status === 401) {
         hardResetState();
         setSessionExpired(true);
-        router.replace("/login");
+        router.replace("/login?expired=1");
       } else if (e instanceof ApiClientError && e.status === 409) {
         setProfileError(t("records.profile.error.exists"));
       } else if (e instanceof ApiClientError) {
@@ -310,7 +311,7 @@ export default function RecordsPage() {
     setReportBusy(true);
     try {
       // Title is derived (panel-aware) from the picked tests — never typed.
-      const title = payload.title || editingReport?.title || deriveReportTitleForTests(payload.results.map((r) => r.testId));
+      const title = payload.title || (editingReport ? deriveReportTitle(payload.results) : deriveReportTitleForTests(payload.results.map((r) => r.testId)));
       const input = {
         title,
         reportDate: payload.reportDate,
@@ -344,7 +345,7 @@ export default function RecordsPage() {
       if (e instanceof ApiClientError && e.status === 401) {
         hardResetState();
         setSessionExpired(true);
-        router.replace("/login");
+        router.replace("/login?expired=1");
       } else if (e instanceof ApiClientError) {
         setReportError(t("records.reports.saveError"));
       } else {
@@ -373,6 +374,7 @@ export default function RecordsPage() {
       const { report } = await client.createReport(activePerson.id, {
         title,
         reportDate: draft.reportDate,
+        ...(draft.measurementTime?.trim() ? { measurementTime: draft.measurementTime.trim() } : {}),
         ...(draft.labName?.trim() ? { labName: draft.labName.trim() } : {}),
         results: draft.results.map((r) => {
           const canonical = byId(r.testId);
@@ -391,7 +393,7 @@ export default function RecordsPage() {
       if (e instanceof ApiClientError && e.status === 401) {
         hardResetState();
         setSessionExpired(true);
-        router.replace("/login");
+        router.replace("/login?expired=1");
       }
       throw e;
     } finally { opsRef.current.delete(ac);if(!ac.signal.aborted)setReportBusy(false); }
@@ -412,6 +414,20 @@ export default function RecordsPage() {
     } finally { opsRef.current.delete(ac);if(!ac.signal.aborted)setReportBusy(false); }
   }
 
+  /** Delete a whole report from a care reading (single-result reports). Throws on failure so CareCenter can surface it. */
+  async function deleteCareReport(reportId: string) {
+    if (!activePerson) throw new Error(t("error.sessionExpired.generic"));
+    const ac = beginOp();
+    try {
+      await client.deleteReport(activePerson.id, reportId, ac.signal);
+      if (ac.signal.aborted) throw new DOMException("Canceled", "AbortError");
+      setReports((prev) => prev.filter((r) => r.id !== reportId));
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 401) sessionEnded();
+      throw error;
+    } finally { opsRef.current.delete(ac); }
+  }
+
   async function removeReport(reportId: string) {
     if (!activePerson || deletingId) return;
     setDeletingId(reportId);
@@ -427,7 +443,7 @@ export default function RecordsPage() {
       if (e instanceof ApiClientError && e.status === 401) {
         hardResetState();
         setSessionExpired(true);
-        router.replace("/login");
+        router.replace("/login?expired=1");
       } else {
         setReportError(t("records.reports.deleteError"));
       }
@@ -442,9 +458,22 @@ export default function RecordsPage() {
   }
   async function selectPerson(personId:string) {
     if(reportBusy||transferBusy||deletingId||personBusy)return;
+    const prevPersonId = selectedPersonId;
     acRef.current?.abort();const ac=new AbortController();acRef.current=ac;
-    setPersonBusy(true);setSelectedPersonId(personId);setReports([]);setSearchQuery("");setShowReportForm(false);setEditingReport(null);setReportError("");setReportSaved(false);setNotice("");
-    try{const result=await client.listReports(personId,ac.signal);if(!ac.signal.aborted)setReports(result.reports);}catch(e){if(ac.signal.aborted)return;if(e instanceof ApiClientError&&e.status===401)sessionEnded();else setReportError(t("records.error.title"));}finally{if(!ac.signal.aborted)setPersonBusy(false);}
+    setPersonBusy(true);setSelectedPersonId(personId);setReports([]);setSearchQuery("");setShowReportForm(false);setEditingReport(null);setReportError("");setReportSaved(false);setNotice("");setPinnedTests([]);setTestHistoryKey(null);setRevealReportId(null);
+    try{const result=await client.listReports(personId,ac.signal);if(!ac.signal.aborted)setReports(result.reports);}catch(e){
+      if(ac.signal.aborted)return;
+      if(e instanceof ApiClientError&&e.status===401)sessionEnded();
+      else {
+        setReportError(t("records.error.title"));
+        // Roll back to the previous person (and reload their reports) so a
+        // failed switch cannot strand the user on an empty, unretryable list.
+        if(prevPersonId&&prevPersonId!==personId){
+          setSelectedPersonId(prevPersonId);
+          try{const prevResult=await client.listReports(prevPersonId,ac.signal);if(!ac.signal.aborted){setReports(prevResult.reports);setReportError("");}}catch{/* keep the error banner; selection is rolled back */}
+        }
+      }
+    }finally{if(!ac.signal.aborted)setPersonBusy(false);}
   }
   async function updateCare(reportId:string,input:Parameters<ApiClient["putReport"]>[2]) {
     if(!activePerson)throw new Error(t("error.sessionExpired.generic"));if(reportBusy||deletingId||transferBusy)throw new Error(t("form.saving"));setReportBusy(true);const ac=beginOp();
@@ -465,13 +494,16 @@ export default function RecordsPage() {
       const a = document.createElement("a");
       a.href = url;
       a.download = `bharath-reports-export-${payload.exportedAt.slice(0, 10)}.json`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       if (ac.signal.aborted) return;
+      if (e instanceof ApiClientError && e.status === 401) { sessionEnded(); return; }
       setExportError(
-        e instanceof ApiClientError && e.status === 401
-          ? t("records.exportError.session")
+        e instanceof ApiClientError && e.code === "export_too_large"
+          ? t("records.exportError.tooLarge")
           : t("records.exportError.generic"),
       );
     } finally {
@@ -483,6 +515,8 @@ export default function RecordsPage() {
   // WAVE-10 memos: test-centric histories + latest-vs-previous briefing.
   const testHistories = useMemo(() => buildTestHistories(reports), [reports]);
   const briefing = useMemo(() => (INSIGHTS_PREMIUM ? changeBriefing(reports) : null), [reports]);
+  const savedReadings = useMemo(() => careOnlySummary(reports), [reports]);
+  const firstReport = !personBusy && reports.length === 0;
 
   function openTestHistory(key: string, name: string) {
     setTestHistoryKey({ key, name });
@@ -490,10 +524,13 @@ export default function RecordsPage() {
   function openReportFromHistory(reportId: string) {
     setTestHistoryKey(null);
     setTab("all");
+    setSearchQuery("");
     setRevealReportId(reportId);
   }
   function togglePin(key: string) {
-    setPinnedTests((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key].slice(0, 8)));
+    // Newest pin first; at the cap the oldest pin is dropped (never silently
+    // discard the pin the user just tapped).
+    setPinnedTests((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [key, ...prev].slice(0, 8)));
   }
   async function makeCard(report: Report) {
     if (!activePerson) return;
@@ -501,21 +538,21 @@ export default function RecordsPage() {
     setNotice(reportT(ok ? "cardNote" : "cardFail"));
   }
   function makeBook() {
-    if (activePerson && reports.length > 0) openReportBook(reports, activePerson.displayName);
+    if (activePerson && reports.length > 0) {
+      const ok = openReportBook(reports, activePerson.displayName);
+      if (!ok) setNotice(reportT("cardFail"));
+    }
   }
 
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return reports;
-    const personName = (activePerson?.displayName ?? "").toLowerCase();
     const synonyms = conditionSynonymsFor(q);
     return reports.filter((r) => {
       // Title / lab / notes
       if (r.title.toLowerCase().includes(q)) return true;
       if ((r.labName ?? "").toLowerCase().includes(q)) return true;
       if ((r.notes ?? "").toLowerCase().includes(q)) return true;
-      // Person display name
-      if (personName.includes(q)) return true;
       // Report date, in every normalized form a user might type
       if (dateVariants(r.reportDate).some((v) => v.includes(q))) return true;
       // Result test names + values
@@ -526,7 +563,7 @@ export default function RecordsPage() {
       }
       return false;
     });
-  }, [reports, searchQuery, activePerson?.displayName]);
+  }, [reports, searchQuery]);
 
   if (loadState === "loading" || !languageReady) {
     return (
@@ -583,7 +620,7 @@ export default function RecordsPage() {
                   role="tab"
                   id={`tab-${key}`}
                   aria-selected={tab === key}
-                  aria-controls={`panel-${key}`}
+                  aria-controls={tab === key ? `panel-${key}` : undefined}
                   tabIndex={tab === key ? 0 : -1}
                   className={`app-tabs__tab${tab === key ? " is-active" : ""}`}
                   onClick={() => setTab(key)}
@@ -603,21 +640,20 @@ export default function RecordsPage() {
               ))}
             </nav>)}
         <div className="nav-edge__actions">
-          {self && (
-            <div className="lang-toggle" role="group" aria-label={t("records.langToggle.label")}>
-              {(Object.keys(LANG_LABELS) as Lang[]).map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  className={`lang-toggle__btn${lang === l ? " is-active" : ""}`}
-                  aria-pressed={lang === l}
-                  onClick={() => setLanguage(l)}
-                >
-                  {LANG_LABELS[l]}
-                </button>
-              ))}
-            </div>
-          )}
+          {self && <ProductTour onVisit={setTab} activeTab={tab} onSessionExpired={sessionEnded} />}
+          <div className="lang-toggle" role="group" aria-label={t("records.langToggle.label")}>
+            {(Object.keys(LANG_LABELS) as Lang[]).map((l) => (
+              <button
+                key={l}
+                type="button"
+                className={`lang-toggle__btn${lang === l ? " is-active" : ""}`}
+                aria-pressed={lang === l}
+                onClick={() => setLanguage(l)}
+              >
+                {LANG_LABELS[l]}
+              </button>
+            ))}
+          </div>
           <button className="nav-edge__cta" type="button" onClick={downloadExport} disabled={exportBusy}>
             {exportBusy ? t("records.export.preparing") : t("records.export")}
           </button>
@@ -681,11 +717,21 @@ export default function RecordsPage() {
 
             <div className="person-toolbar"><label htmlFor="active-person">{reportT("person")}</label><select id="active-person" value={activePerson?.id??""} disabled={personBusy||reportBusy||transferBusy||!!deletingId} onChange={e=>void selectPerson(e.target.value)}>{people.map(p=><option key={p.id} value={p.id}>{p.displayName}{p.relationship==="self"?" · "+reportT("yourself"):""}</option>)}</select></div>
             <div role="tabpanel" id="panel-all" aria-labelledby="tab-all" hidden={tab!=="all"}>
-              <section className="app-card app-card--wide report-home" aria-labelledby="reports-heading">
-                <div className="report-home__heading"><h1 id="reports-heading" className="app-card__title">{t("records.reports.title")}</h1><p className="app-card__sub">{reportT("subtitle")}</p></div>
-                <OcrCard key={activePerson?.id} onTypeReport={()=>{if(reportBusy)return;setEditingReport(null);setShowReportForm(true);setReportSaved(false);setReportError("");}} extract={async(imageBase64,mimeType,signal)=>{try{return await client.ocrExtract({imageBase64,mimeType},signal);}catch(e){if(e instanceof ApiClientError&&e.status===401)sessionEnded();throw e;}}} onSave={saveOcrDraft}/>
+              <section className={`app-card app-card--wide report-home${firstReport ? " report-home--empty" : ""}`} aria-labelledby="reports-heading">
+                <div className="report-home__heading">
+                  <h1 id="reports-heading" className="app-card__title">{t(firstReport ? "records.empty.title" : "records.reports.title")}</h1>
+                  <p className="app-card__sub">{firstReport ? t("records.empty.captureHint") : reportT("subtitle")}</p>
+                </div>
+                <OcrCard key={activePerson?.id} firstReport={firstReport} onTypeReport={()=>{if(reportBusy)return;setEditingReport(null);setShowReportForm(true);setReportSaved(false);setReportError("");}} extract={async(imageBase64,mimeType,signal)=>{try{return await client.ocrExtract({imageBase64,mimeType},signal);}catch(e){if(e instanceof ApiClientError&&e.status===401)sessionEnded();throw e;}}} onSave={saveOcrDraft}/>
                 {reportSaved&&<p className="field__hint" role="status">{t("records.reports.saved")}</p>}{notice&&<p className="field__hint" role="status">{notice}</p>}
                 {reportError&&!showReportForm&&!confirmDelete&&<p className="field__hint field__hint--error" role="alert">{reportError}</p>}
+                {!personBusy && savedReadings && (
+                  <section className="report-care-shortcuts" aria-labelledby="saved-readings-heading">
+                    <h2 id="saved-readings-heading" className="empty-state__title">{t("records.empty.careTitle")}</h2>
+                    {savedReadings.diabetes && <button className="button button--primary button--full" type="button" onClick={() => setTab("diabetes")}>{t("records.empty.bloodSugar")}</button>}
+                    {savedReadings.hypertension && <button className="button button--primary button--full" type="button" onClick={() => setTab("hypertension")}>{t("records.empty.bloodPressure")}</button>}
+                  </section>
+                )}
                 {briefing&&<ChangeBriefing briefing={briefing} onTestOpen={openTestHistory}/>}
                 {INSIGHTS_PREMIUM&&pinnedTests.length>0&&(
                   <div className="pinned-tests" role="group" aria-label={reportT("pinned")}>
@@ -698,12 +744,13 @@ export default function RecordsPage() {
                     );})}
                   </div>
                 )}
-                {personBusy?<p role="status">{t("records.loading")}</p>:<ReportsTable reports={filteredReports} searchQuery={searchQuery} onSearchChange={setSearchQuery} deletingId={deletingId} busy={reportBusy||transferBusy||!!deletingId} onTestOpen={INSIGHTS_PREMIUM?openTestHistory:undefined} onCard={INSIGHTS_PREMIUM?(r)=>void makeCard(r):undefined} onBook={INSIGHTS_PREMIUM?makeBook:undefined} revealReportId={revealReportId} onDelete={id=>{setReportError("");setConfirmDelete(reports.find(r=>r.id===id)??null);}} onEdit={id=>{const r=reports.find(r=>r.id===id);if(r)openEdit(r);}} onTransfer={id=>{setTransfer(reports.find(r=>r.id===id)??null);setTransferTarget("");setTransferError("");}}/>}
+                {reports.length>=100&&<p className="field__hint">{t("records.capHint")}</p>}
+                {personBusy?<p role="status">{t("records.loading")}</p>:reports.length>0&&<ReportsTable reports={filteredReports} searchQuery={searchQuery} onSearchChange={setSearchQuery} deletingId={deletingId} busy={reportBusy||transferBusy||!!deletingId} onTestOpen={INSIGHTS_PREMIUM?openTestHistory:undefined} onCard={INSIGHTS_PREMIUM?(r)=>void makeCard(r):undefined} onBook={INSIGHTS_PREMIUM?makeBook:undefined} revealReportId={revealReportId} anyAbnormal={reports.some((r) => r.results.some((res) => { if (!res.referenceRange) return false; const f = flagOf(parseValue(res.value), parseRange(res.referenceRange)); return f === "high" || f === "low"; }))} onRevealToggle={(id) => { if (revealReportId === id) setRevealReportId(null); }} onDelete={id=>{setReportError("");setConfirmDelete(reports.find(r=>r.id===id)??null);}} onEdit={id=>{const r=reports.find(r=>r.id===id);if(r)openEdit(r);}} onTransfer={id=>{setTransfer(reports.find(r=>r.id===id)??null);setTransferTarget("");setTransferError("");}}/>}
                 {showReportForm&&<Modal title={reportT(editingReport?"edit":"type")} onClose={closeReportForm} busy={reportBusy}>{reportError&&<p role="alert" className="field__hint--error">{reportError}</p>}<AddReportForm key={editingReport?.id??"new"} busy={reportBusy} onSubmit={submitReport} onCancel={closeReportForm} initial={editInitial}/></Modal>}
                 {testHistoryKey&&testHistories.has(testHistoryKey.key)&&<Modal title={testHistoryKey.name} onClose={()=>setTestHistoryKey(null)}><TestHistoryPanel history={testHistories.get(testHistoryKey.key)!} onOpenReport={openReportFromHistory} pinned={pinnedTests.includes(testHistoryKey.key)} onTogglePin={()=>togglePin(testHistoryKey.key)}/></Modal>}
               </section>
             </div>
-            {confirmDelete&&<Modal title={reportT("deleteTitle")} onClose={()=>setConfirmDelete(null)} busy={!!deletingId}><p>{reportT("deleteBody",{title:confirmDelete.title})}</p>{reportError&&<p role="alert">{reportError}</p>}<div className="form-actions"><button className="button" disabled={!!deletingId} onClick={()=>setConfirmDelete(null)}>{reportT("cancel")}</button><button className="button button--primary" disabled={!!deletingId} onClick={()=>void removeReport(confirmDelete.id)}>{deletingId?t("records.table.deleting"):reportT("delete")}</button></div></Modal>}
+            {confirmDelete&&<Modal title={reportT("deleteTitle")} onClose={()=>{setConfirmDelete(null);setReportError("");}} busy={!!deletingId}><p>{reportT("deleteBody",{title:confirmDelete.title})}</p>{reportError&&<p role="alert">{reportError}</p>}<div className="form-actions"><button className="button" disabled={!!deletingId} onClick={()=>{setConfirmDelete(null);setReportError("");}}>{reportT("cancel")}</button><button className="button button--primary" disabled={!!deletingId} onClick={()=>void removeReport(confirmDelete.id)}>{deletingId?t("records.table.deleting"):reportT("delete")}</button></div></Modal>}
             {transfer&&<Modal title={reportT("transferTitle")} onClose={()=>setTransfer(null)} busy={transferBusy}><p>{reportT("transferBody",{title:transfer.title})}</p>{people.filter(p=>p.id!==activePerson?.id).length?<><label className="auth-card__label" htmlFor="transfer-target">{reportT("destination")}</label><div className="field"><select id="transfer-target" value={transferTarget} onChange={e=>setTransferTarget(e.target.value)} disabled={transferBusy}><option value="">—</option>{people.filter(p=>p.id!==activePerson?.id).map(p=><option key={p.id} value={p.id}>{p.displayName}</option>)}</select></div></>:<p>{reportT("noFamily")}</p>}{transferError&&<p role="alert">{transferError}</p>}<div className="form-actions"><button className="button" onClick={()=>setTransfer(null)} disabled={transferBusy}>{reportT("cancel")}</button><button className="button button--primary" disabled={!transferTarget||transferBusy} onClick={()=>void moveReport()}>{reportT(transferBusy?"moving":"move")}</button></div></Modal>}
 
             {tab === "family" && (
@@ -714,18 +761,19 @@ export default function RecordsPage() {
 
             {tab === "diabetes" && (
               <div role="tabpanel" id="panel-diabetes" aria-labelledby="tab-diabetes">
-                <CareCenter kind="diabetes" key={activePerson?.id} reports={reports} onSave={saveCare} onUpdate={updateCare} />
+                <CareCenter kind="diabetes" key={activePerson?.id} reports={reports} onSave={saveCare} onUpdate={updateCare} onDelete={deleteCareReport} />
               </div>
             )}
             {tab === "hypertension" && (
               <div role="tabpanel" id="panel-hypertension" aria-labelledby="tab-hypertension">
-                <CareCenter kind="hypertension" key={activePerson?.id} reports={reports} onSave={saveCare} onUpdate={updateCare} />
+                <CareCenter kind="hypertension" key={activePerson?.id} reports={reports} onSave={saveCare} onUpdate={updateCare} onDelete={deleteCareReport} />
               </div>
             )}
             {tab === "plan" && <div role="tabpanel" id="panel-plan" aria-labelledby="tab-plan"><PlanCard client={client} onSessionExpired={sessionEnded} /></div>}
           </>
         )}
       </div>
+      <Feedback key={self ? tab : "profile"} page={self ? tab : "profile"} />
     </main>
   );
 }

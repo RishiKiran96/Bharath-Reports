@@ -10,6 +10,7 @@ const ACTIVE = [
   "components/self-hosted/**/*.{ts,tsx}",
   "lib/**/*.ts",
   "tests/self-hosted/**/*.ts",
+  "proxy.ts",
 ];
 
 const eslintConfig = defineConfig([

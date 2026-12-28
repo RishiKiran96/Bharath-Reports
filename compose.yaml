@@ -1,0 +1,163 @@
+name: bharath-reports
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  db:
+    networks:
+      database:
+        ipv4_address: ${BR_DB_IP:-172.31.240.2}
+    image: postgres:16-alpine
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: bharathreports
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bharathreports"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    networks:
+      database:
+        ipv4_address: ${BR_MIGRATE_DB_IP:-172.31.240.4}
+    image: bharath-reports-api:local
+    logging: *default-logging
+    build:
+      context: .
+      target: api
+    environment:
+      ADMIN_URL: postgres://postgres:${DB_ADMIN_PASSWORD}@db:5432/bharathreports
+      DATABASE_URL: postgres://br_migrate:${DB_MIGRATE_PASSWORD}@db:5432/bharathreports
+      MIGRATE_PASSWORD: ${DB_MIGRATE_PASSWORD}
+      RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD}
+      MONITOR_PASSWORD: ${MONITOR_PASSWORD}
+    command: ["node","bootstrap.cjs"]
+    depends_on:
+      db:
+        condition: service_healthy
+  network-guard:
+    image: bharath-reports-network-guard:local
+    logging: *default-logging
+    build:
+      context: .
+      dockerfile: Dockerfile.guard
+    networks:
+      default: {}
+      database:
+        ipv4_address: ${BR_GUARD_DB_IP:-172.31.240.3}
+    ports:
+      - "127.0.0.1:4311:4101"
+    environment:
+      DB_IP: ${BR_DB_IP:-172.31.240.2}
+      UMAMI_IP: ${BR_UMAMI_IP:-172.31.240.6}
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /run:rw,noexec,nosuid,nodev,size=1m
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+    restart: unless-stopped
+    mem_limit: 64m
+    pids_limit: 16
+    healthcheck:
+      test: ["CMD-SHELL", "iptables -C OUTPUT -j BR_EGRESS && iptables -C INPUT -j BR_INGRESS"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  web:
+    network_mode: "service:network-guard"
+    depends_on:
+      network-guard:
+        condition: service_healthy
+        restart: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+      - /app/.next/cache:rw,noexec,nosuid,nodev,size=128m,uid=1000,gid=1000,mode=0700
+    image: bharath-reports-web:local
+    logging: *default-logging
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 1.0
+    environment:
+      UMAMI_INTERNAL_URL: ${UMAMI_INTERNAL_URL:-http://172.31.240.6:3000}
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+  api:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    image: bharath-reports-api:local
+    volumes:
+      - ../kattappa/secrets/github-app.pem:/run/secrets/github-app.pem:ro
+    logging: *default-logging
+    network_mode: "service:network-guard"
+    environment:
+      NODE_ENV: production
+      APP_MODE: disabled
+      OTP_DRIVER: disabled
+      DATABASE_URL: postgres://br_runtime:${DB_RUNTIME_PASSWORD}@db:5432/bharathreports
+      APP_ORIGIN: ${APP_ORIGIN:?HTTPS app origin required}
+      SESSION_PEPPER: ${SESSION_PEPPER}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      OPENCODE_GO_API_KEY: ${OPENCODE_GO_API_KEY}
+      OPENCODE_GO_MODEL: glm-5.3-flash
+      ADMIN_ENCRYPTION_KEY: ${ADMIN_ENCRYPTION_KEY}
+      UMAMI_INTERNAL_URL: ${UMAMI_INTERNAL_URL:-http://172.31.240.6:3000}
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      UMAMI_DATABASE_URL: ${UMAMI_DATABASE_URL:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_INSTALLATION_ID: ${GITHUB_APP_INSTALLATION_ID:-}
+      GITHUB_APP_PRIVATE_KEY_PATH: ${GITHUB_APP_PRIVATE_KEY_PATH:-}
+      TRIAGE_ENABLED: ${TRIAGE_ENABLED:-true}
+      TRIAGE_AUTO_ISSUE: ${TRIAGE_AUTO_ISSUE:-true}
+      TRIAGE_MODEL: ${TRIAGE_MODEL:-opencode-go/deepseek-v4.1-flash}
+      TRIAGE_MIN_CONFIDENCE: ${TRIAGE_MIN_CONFIDENCE:-0.75}
+      TRIAGE_MAX_AGENT_JOBS_PER_HOUR: ${TRIAGE_MAX_AGENT_JOBS_PER_HOUR:-5}
+      TRIAGE_MAX_ISSUES_PER_DAY: ${TRIAGE_MAX_ISSUES_PER_DAY:-20}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      NATIVE_KUMA_URL: ${NATIVE_KUMA_URL:-http://127.0.0.1:3011}
+      NATIVE_UMAMI_URL: ${NATIVE_UMAMI_URL:-http://127.0.0.1:3012}
+      NATIVE_BESZEL_URL: ${NATIVE_BESZEL_URL:-http://127.0.0.1:3013}
+    depends_on:
+      network-guard:
+        condition: service_healthy
+        restart: true
+      web:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 1.0
+networks:
+  database:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BR_DB_SUBNET:-172.31.240.0/28}
+volumes:
+  db-data:

@@ -107,6 +107,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
   const suggestions = useMemo(() => TEST_CATALOG.slice(0, MAX_SUGGESTIONS), []);
 
   function patchRow(key: string, patch: Partial<EditorRow>) {
+    setSaveError("");
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   }
 
@@ -165,7 +166,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
   return (
     <form className="app-form" onSubmit={handleSubmit} noValidate>
       {initial && <p className="form-editing-note">{t("form.editingNote")}</p>}
-      {initial && <><label className="auth-card__label" htmlFor="report-title">{reportT("title")}</label><div className="field"><input id="report-title" value={title} maxLength={120} onChange={e=>setTitle(e.target.value)}/></div></>}
+      {initial && <><label className="auth-card__label" htmlFor="report-title">{reportT("title")}</label><div className="field"><input id="report-title" value={title} maxLength={120} onChange={e=>{setSaveError("");setTitle(e.target.value);}}/></div></>}
 
       {willSave && !initial && (
         <p className="form-title-preview">
@@ -179,19 +180,19 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
           id="reportDate"
           type="date"
           value={reportDate}
-          onChange={(e) => setReportDate(e.target.value)}
+          onChange={(e) => { setSaveError(""); setReportDate(e.target.value); }}
           required
           max={dateIso(0)}
         />
       </div>
       <div className="quick-chips" role="group" aria-label={t("form.quickDate")}>
-        <button type="button" className="chip-btn" onClick={() => setReportDate(dateIso(0))}>{t("form.today")}</button>
-        <button type="button" className="chip-btn" onClick={() => setReportDate(dateIso(1))}>{t("form.yesterday")}</button>
+        <button type="button" className="chip-btn" onClick={() => { setSaveError(""); setReportDate(dateIso(0)); }}>{t("form.today")}</button>
+        <button type="button" className="chip-btn" onClick={() => { setSaveError(""); setReportDate(dateIso(1)); }}>{t("form.yesterday")}</button>
       </div>
 
       <label className="auth-card__label" htmlFor="labName">{t("form.labLabel")}</label>
       <div className="field">
-        <input id="labName" maxLength={120} value={labName} placeholder={reportT("labPlaceholder")} aria-describedby="lab-example" onChange={(e) => setLabName(e.target.value)} />
+        <input id="labName" maxLength={120} value={labName} placeholder={reportT("labPlaceholder")} aria-describedby="lab-example" onChange={(e) => { setSaveError(""); setLabName(e.target.value); }} />
       </div>
       <p id="lab-example" className="field__hint">{reportT("labExample")}</p>
 
@@ -293,7 +294,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
 
       <label className="auth-card__label" htmlFor="notes">{t("form.notesLabel")}</label>
       <div className="field">
-        <textarea id="notes" maxLength={2000} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <textarea id="notes" maxLength={2000} rows={3} value={notes} onChange={(e) => { setSaveError(""); setNotes(e.target.value); }} />
       </div>
 
       {saveError && <p className="field__hint field__hint--error" role="alert">{saveError}</p>}

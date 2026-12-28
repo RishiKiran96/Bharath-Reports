@@ -14,10 +14,15 @@ your own harness's working style, but respect the rules below.
 
 ## Two apps in this repo
 
-- **Root Next.js app** (`app/`, `components/`, `lib/`) — browser-only, medical
+- **Historical root Next.js app** (`app/`, `components/`, `lib/`) — browser-only, medical
   data via client-side Supabase. See `docs/architecture/ADR-002-vercel-supabase.md`.
-- **`self-hosted/`** — self-contained Next.js web + Node/Express API for a single
-  VPS (nginx + systemd). See `self-hosted/docs/self-hosting/`.
+- **`self-hosted/`** — production Next.js web and Fastify API, deployed in
+  Docker Compose with PostgreSQL. See `self-hosted/AGENTS.md`.
+
+GitHub `main` is the canonical production application source. Kattappa works
+from this branch, creates pull requests, and deploys an approved merged
+revision. Make application changes in this repository and deploy the reviewed
+revision through the approved release workflow.
 
 Keep their boundaries: root-app code must not import from `self-hosted/` and
 vice versa (architecture tests enforce this — run them).

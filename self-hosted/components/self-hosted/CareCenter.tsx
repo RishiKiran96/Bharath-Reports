@@ -46,7 +46,6 @@ import {
 import { careT } from "@/lib/i18n/care";
 import { dateIso, formatDate } from "./format";
 import TrendChart, { type TrendChartPoint, type TrendChartSeries } from "./TrendChart";
-import "./care.css";
 
 export type CareKind = "diabetes" | "hypertension";
 
@@ -96,6 +95,7 @@ const CONTEXT_KEY: Record<GlucoseContext, string> = {
   "pre-meal": "preMeal",
   "post-meal": "postMeal",
   random: "random",
+  unspecified: "unspecified",
 };
 
 function fmtGlucose(value: number, unit: "mg/dL" | "mmol/L"): string {
@@ -136,7 +136,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
   const [date, setDate] = useState(today);
   const [time, setTime] = useState(nowTime()); // quick entry defaults to now
   const [glucoseType, setGlucoseType] = useState<GlucoseFormType>("glucose");
-  const [context, setContext] = useState<GlucoseContext>("fasting");
+  const [context, setContext] = useState<GlucoseContext>("unspecified");
   const [unit, setUnit] = useState<"mg/dL" | "mmol/L">("mg/dL");
   const [value, setValue] = useState("");
   const [systolic, setSystolic] = useState("");
@@ -179,6 +179,8 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
     setDiastolic("");
     setPulse("");
     setFieldErrors({});
+    setSaveError("");
+    setSavedMsg("");
   }
 
   function closeForm() {
@@ -208,7 +210,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
     setFieldErrors({});
     if (target.kind === "glucose") {
       setGlucoseType("glucose");
-      setContext(prefill.context ?? "random");
+      setContext(prefill.context ?? "unspecified");
       setUnit(prefill.unit ?? "mg/dL");
       setValue(reports.find(r=>r.id===target.reportId)?.results[target.resultIndex??-1]?.value ?? "");
     } else if (target.kind === "hba1c") {
@@ -232,6 +234,9 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
       const n = Number(v);
       if (!v) errs.value = careT("care.error.required");
       else if (!Number.isFinite(n) || n <= 0) errs.value = careT("care.error.positive");
+      else if (glucoseType === "hba1c" ? n > 20 : n > (unit === "mg/dL" ? 1000 : 55)) {
+        errs.value = careT("care.error.tooLarge");
+      }
     } else {
       const s = systolic.trim();
       const d = diastolic.trim();
@@ -244,8 +249,10 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
       } else {
         if (!s) errs.systolic = careT("care.error.required");
         else if (!Number.isFinite(sn) || sn <= 0) errs.systolic = careT("care.error.positive");
+        else if (sn > 300) errs.systolic = careT("care.error.tooLarge");
         if (!d) errs.diastolic = careT("care.error.required");
         else if (!Number.isFinite(dn) || dn <= 0) errs.diastolic = careT("care.error.positive");
+        else if (dn > 250) errs.diastolic = careT("care.error.tooLarge");
         if (Number.isFinite(sn) && Number.isFinite(dn) && sn > 0 && dn > 0 && sn <= dn) {
           errs.diastolic = careT("care.error.bpPair");
         }
@@ -253,6 +260,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
       if (p) {
         const pn = Number(p);
         if (!Number.isFinite(pn) || pn <= 0) errs.pulse = careT("care.error.positive");
+        else if (pn > 300) errs.pulse = careT("care.error.tooLarge");
       }
     }
     setFieldErrors(errs);
@@ -297,14 +305,20 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
     if (!editing) return null;
     if (editing.kind === "glucose") {
       if (editing.resultIndex === undefined) return null;
+      const newName = GLUCOSE_TEST_NAMES[context];
+      const oldName = report.results[editing.resultIndex]?.testName;
       return {
         ...base,
+        // Context change renames the result — regenerate the title to match.
+        title: oldName && newName !== oldName
+          ? careT("care.reading.glucose", { context: careT(`care.form.context.${CONTEXT_KEY[context]}`) })
+          : base.title,
         reportDate: date,
         measurementTime: t ?? "", // "" clears the stored time
         results: withReplacedResults(report, [
           {
             index: editing.resultIndex,
-            result: { testName: GLUCOSE_TEST_NAMES[context], value: value.trim(), unit },
+            result: { testName: newName, value: value.trim(), unit },
           },
         ]),
       };
@@ -321,13 +335,24 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
       };
     }
     // BP: replace the exact systolic/diastolic results; pulse replaced in
-    // place, appended when newly entered, removed when cleared.
+    // place, appended when newly entered, removed when cleared. A combined
+    // "120/80" result (both indices equal) is rewritten as one combined
+    // result under its original name instead of two replacements colliding.
     const entry = editing.bpEntry;
     if (!entry) return null;
-    const reps: Array<{ index: number; result: { testName: string; value: string; unit?: string } }> = [
-      { index: entry.systolicIndex, result: { testName: SYSTOLIC_TEST_NAME, value: systolic.trim(), unit: BP_UNIT } },
-      { index: entry.diastolicIndex, result: { testName: DIASTOLIC_TEST_NAME, value: diastolic.trim(), unit: BP_UNIT } },
-    ];
+    const reps: Array<{ index: number; result: { testName: string; value: string; unit?: string } }> = entry.systolicIndex === entry.diastolicIndex
+      ? [{
+          index: entry.systolicIndex,
+          result: {
+            testName: report.results[entry.systolicIndex]?.testName ?? SYSTOLIC_TEST_NAME,
+            value: `${systolic.trim()}/${diastolic.trim()}`,
+            unit: report.results[entry.systolicIndex]?.unit ?? BP_UNIT,
+          },
+        }]
+      : [
+          { index: entry.systolicIndex, result: { testName: SYSTOLIC_TEST_NAME, value: systolic.trim(), unit: BP_UNIT } },
+          { index: entry.diastolicIndex, result: { testName: DIASTOLIC_TEST_NAME, value: diastolic.trim(), unit: BP_UNIT } },
+        ];
     const removes: number[] = [];
     if (entry.pulseIndex !== null) {
       if (pulse.trim()) reps.push({ index: entry.pulseIndex, result: { testName: PULSE_TEST_NAME, value: pulse.trim(), unit: PULSE_UNIT } });
@@ -376,15 +401,32 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
     }
   }
 
-  async function removeEntry(reportId: string) {
+  async function removeEntry(reportId: string, resultIndices: number[]) {
     if (!onDelete || busy || busyDelete) return;
     if (!window.confirm(careT("care.delete.confirm"))) return;
+    const report = reports.find((r) => r.id === reportId);
+    if (!report) return;
     const seq = ++seqRef.current;
     setBusyDelete(reportId);
     setSavedMsg("");
     setSaveError("");
     try {
-      await onDelete(reportId);
+      const remaining = report.results.filter((_, i) => !resultIndices.includes(i));
+      if (remaining.length === 0) {
+        await onDelete(reportId);
+      } else {
+        // Multi-result report: remove only this reading's result(s) and
+        // keep the unrelated results (never delete the whole report).
+        await onUpdate(reportId, {
+          ...baseUpdateFields(report),
+          results: remaining.map((r) => ({
+            testName: r.testName,
+            value: r.value,
+            ...(r.unit ? { unit: r.unit } : {}),
+            ...(r.referenceRange ? { referenceRange: r.referenceRange } : {}),
+          })),
+        });
+      }
       if (aliveRef.current && seq === seqRef.current) setSavedMsg(careT("care.deleted"));
     } catch {
       if (aliveRef.current && seq === seqRef.current) setSaveError(careT("care.error.generic"));
@@ -416,6 +458,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
     "pre-meal": careT("care.form.context.preMeal"),
     "post-meal": careT("care.form.context.postMeal"),
     random: careT("care.form.context.random"),
+    unspecified: careT("care.form.context.unspecified"),
   };
 
   return (
@@ -519,8 +562,10 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                       type="button"
                       role="radio"
                       aria-checked={glucoseType === gt}
+                      aria-disabled={!!editing || undefined}
+                      disabled={!!editing}
                       className={`care-segmented__btn${glucoseType === gt ? " is-active" : ""}`}
-                      onClick={() => setGlucoseType(gt)}
+                      onClick={() => { if (!editing) setGlucoseType(gt); }}
                     >
                       {gt === "glucose" ? careT("care.form.glucose") : careT("care.form.hba1c")}
                     </button>
@@ -542,6 +587,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                         <option value="pre-meal">{careT("care.form.context.preMeal")}</option>
                         <option value="post-meal">{careT("care.form.context.postMeal")}</option>
                         <option value="random">{careT("care.form.context.random")}</option>
+                        <option value="unspecified">{careT("care.form.context.unspecified")}</option>
                       </select>
                     </div>
                   </div>
@@ -688,7 +734,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                     <p className="care-block__meta">
                       {rangeCountLabel(summary.count)}
                       {summary.change !== null && (
-                        <> · {changeText(summary.change, series.unit)}</>
+                        <> · {changeText(summary.change, series.unit, series.unit === "mmol/L" ? 1 : 0)}</>
                       )}
                     </p>
                     <TrendChart series={chartSeries} unit={series.unit} ariaLabel={careT("care.trend.label", { label })} />
@@ -710,7 +756,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                               type="button"
                               className="care-history__edit"
                               disabled={busy}
-                          aria-label={careT("care.history.edit")}
+                          aria-label={`${careT("care.history.edit")}: ${e.value} ${e.unit}, ${formatDate(e.date)}`}
                               onClick={() =>
                                 startEdit(
                                   { reportId: e.reportId, time: e.time, kind: "glucose", resultIndex: e.resultIndex },
@@ -720,6 +766,16 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                             >
                               {careT("care.edit")}
                             </button>
+                            {onDelete && (
+                              <button
+                                type="button"
+                                className="care-history__edit care-history__edit--danger"
+                                disabled={busyDelete === e.reportId}
+                                onClick={() => removeEntry(e.reportId, [e.resultIndex])}
+                              >
+                                {busyDelete === e.reportId ? careT("care.deleting") : careT("care.delete")}
+                              </button>
+                            )}
                           </span>
                         </li>
                       ))}
@@ -773,7 +829,8 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                             <button
                               type="button"
                               className="care-history__edit"
-                              aria-label={careT("care.history.edit")}
+                              disabled={busy}
+                              aria-label={`${careT("care.history.edit")}: ${e.value} ${HBA1C_UNIT}, ${formatDate(e.date)}`}
                               onClick={() =>
                                 startEdit(
                                   { reportId: e.reportId, time: e.time, kind: "hba1c", resultIndex: e.resultIndex },
@@ -783,6 +840,16 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                             >
                               {careT("care.edit")}
                             </button>
+                            {onDelete && (
+                              <button
+                                type="button"
+                                className="care-history__edit care-history__edit--danger"
+                                disabled={busyDelete === e.reportId}
+                                onClick={() => removeEntry(e.reportId, [e.resultIndex])}
+                              >
+                                {busyDelete === e.reportId ? careT("care.deleting") : careT("care.delete")}
+                              </button>
+                            )}
                           </span>
                         </li>
                       ))}
@@ -847,7 +914,8 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                         <button
                           type="button"
                           className="care-history__edit"
-                          aria-label={careT("care.history.edit")}
+                          disabled={busy}
+                          aria-label={`${careT("care.history.edit")}: ${e.systolic}/${e.diastolic} ${BP_UNIT}, ${formatDate(e.date)}`}
                           onClick={() =>
                             startEdit(
                               { reportId: e.reportId, time: e.time, kind: "bp", bpEntry: e },
@@ -861,7 +929,7 @@ export default function CareCenter({ kind, reports, onSave, onUpdate, onDelete }
                           <button
                             type="button"
                             className="care-history__edit care-history__edit--danger"
-                            onClick={() => removeEntry(e.reportId)}
+                            onClick={() => removeEntry(e.reportId, [e.systolicIndex, e.diastolicIndex, ...(e.pulseIndex !== null ? [e.pulseIndex] : [])])}
                             disabled={busyDelete === e.reportId}
                           >
                             {busyDelete === e.reportId ? careT("care.deleting") : careT("care.delete")}

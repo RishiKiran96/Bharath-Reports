@@ -14,7 +14,7 @@
 
 import type { Report } from "@/lib/api/client";
 
-export type GlucoseContext = "fasting" | "pre-meal" | "post-meal" | "random";
+export type GlucoseContext = "fasting" | "pre-meal" | "post-meal" | "random" | "unspecified";
 
 /** Canonical (English) test names written into saved reports. */
 export const GLUCOSE_TEST_NAMES: Record<GlucoseContext, string> = {
@@ -22,6 +22,7 @@ export const GLUCOSE_TEST_NAMES: Record<GlucoseContext, string> = {
   "pre-meal": "Pre-meal Blood Sugar",
   "post-meal": "Postprandial Blood Sugar",
   random: "Random Blood Sugar",
+  unspecified: "Blood Glucose",
 };
 export const HBA1C_TEST_NAME = "HbA1c";
 export const SYSTOLIC_TEST_NAME = "Systolic blood pressure";
@@ -35,40 +36,65 @@ export const PULSE_UNIT = "bpm";
 
 /** Lowercase alias tables for recognising existing report results. */
 const GLUCOSE_ALIASES: Record<GlucoseContext, string[]> = {
-  fasting: ["fasting blood sugar", "fasting blood glucose", "fasting glucose", "fbg", "fbs"],
+  fasting: ["fasting blood sugar", "fasting blood glucose", "fasting glucose", "fbg", "fbs", "fpg", "fasting plasma glucose", "blood glucose fasting"],
   "pre-meal": ["pre-meal blood sugar", "pre meal blood sugar", "pre-meal glucose", "pre meal glucose", "preprandial blood sugar", "preprandial glucose"],
   "post-meal": ["postprandial blood sugar", "postprandial glucose", "post-meal glucose", "post meal glucose", "ppbs", "pp2", "2h pp"],
-  random: ["random blood sugar", "random glucose", "casual glucose", "rbs"],
+  random: ["random blood sugar", "random glucose", "casual glucose", "rbs", "blood glucose random"],
+  unspecified: ["blood glucose", "glucose", "blood sugar", "blood glucose reading", "glucometer reading", "blood glucose context unknown"],
 };
-const HBA1C_ALIASES = ["hba1c", "hemoglobin a1c", "haemoglobin a1c", "glycated hemoglobin", "glycated haemoglobin", "a1c"];
-const SYSTOLIC_ALIASES = ["systolic", "systolic blood pressure", "systolic bp"];
-const DIASTOLIC_ALIASES = ["diastolic", "diastolic blood pressure", "diastolic bp"];
-const PULSE_ALIASES = ["pulse", "pulse rate", "heart rate", "hr", "bpm"];
+const HBA1C_ALIASES = ["hba1c", "hemoglobin a1c", "haemoglobin a1c", "glycated hemoglobin", "glycated haemoglobin", "glycosylated hemoglobin", "glycosylated haemoglobin", "a1c"];
+const SYSTOLIC_ALIASES = ["systolic", "systolic blood pressure", "systolic bp", "sbp", "sys"];
+const DIASTOLIC_ALIASES = ["diastolic", "diastolic blood pressure", "diastolic bp", "dbp", "dia"];
+const PULSE_ALIASES = ["pulse", "pulse rate", "heart rate", "hr", "bpm", "pr", "pul"];
+const BP_COMBINED_ALIASES = ["blood pressure", "bp", "blood pressure reading", "systolic/diastolic blood pressure"];
+
+/**
+ * Tolerant name normalization for matching lab wordings: lowercase, strip
+ * punctuation (commas/parens/hyphens/dots), collapse whitespace. Matching is
+ * exact-normalized OR token-set equality (word-order-insensitive), so
+ * "Glucose, Fasting" and "Blood Glucose (Random)" still classify, while
+ * substring false positives ("Fasting Insulin") do not.
+ */
+function normalizeName(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[(),\-–—]/g, " ").replace(/\s+/g, " ").trim().replace(/\.+$/, "").trim();
+}
+
+function nameTokenKey(normalized: string): string {
+  return normalized.split(" ").filter(Boolean).sort().join(" ");
+}
+
+/** Unit key with spaces/dots removed: "mg / dL.", "mm Hg" -> comparable keys. */
+function unitKey(raw: string | undefined | null): string {
+  return (raw ?? "").trim().toLowerCase().replace(/[\s.]+/g, "");
+}
 
 export function normalizeGlucoseUnit(raw: string | undefined | null): "mg/dL" | "mmol/L" | null {
-  const u = (raw ?? "").trim().toLowerCase();
+  const u = unitKey(raw);
   if (u === "mg/dl") return "mg/dL";
   if (u === "mmol/l") return "mmol/L";
   return null;
 }
 
 export function normalizeGlucoseContext(raw: string | undefined | null): GlucoseContext | null {
-  const n = (raw ?? "").trim().toLowerCase();
-  if (!n) return null;
-  for (const ctx of ["fasting", "pre-meal", "post-meal", "random"] as const) {
-    if (GLUCOSE_ALIASES[ctx].some((a) => n === a)) return ctx;
+  if (!raw?.trim()) return null;
+  for (const ctx of ["fasting", "pre-meal", "post-meal", "random", "unspecified"] as const) {
+    if (GLUCOSE_ALIASES[ctx].some((a) => nameMatches(raw, a))) return ctx;
   }
   return null;
 }
 
+function nameMatches(raw: string, alias: string): boolean {
+  const n = normalizeName(raw);
+  const a = normalizeName(alias);
+  return n === a || nameTokenKey(n) === nameTokenKey(a);
+}
+
 function isHba1cName(raw: string): boolean {
-  const n = raw.trim().toLowerCase();
-  return HBA1C_ALIASES.some((a) => n === a);
+  return HBA1C_ALIASES.some((a) => nameMatches(raw, a));
 }
 
 function matchAlias(raw: string, aliases: string[]): boolean {
-  const n = raw.trim().toLowerCase();
-  return aliases.some((a) => n === a);
+  return aliases.some((a) => nameMatches(raw, a));
 }
 
 /** Parse a positive finite numeric result value; null otherwise. */
@@ -170,7 +196,8 @@ export function collectHba1cEntries(reports: Report[]): Hba1cEntry[] {
   for (const r of [...reports].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const time = normalizeTime(r.measurementTime);
     r.results.forEach((res, i) => {
-      if (!isHba1cName(res.testName) || res.unit?.trim() !== "%") return;
+      const uk = unitKey(res.unit);
+      if (!isHba1cName(res.testName) || !(uk === "%" || uk === "percent")) return;
       const value = parsePositive(res.value);
       if (value !== null) out.push({ reportId: r.id, resultIndex: i, date: r.reportDate, time, value, seq: out.length });
     });
@@ -179,49 +206,83 @@ export function collectHba1cEntries(reports: Report[]): Hba1cEntry[] {
 }
 
 /**
- * Paired blood-pressure readings. A report contributes at most one reading:
- * both systolic and diastolic must be positive numbers and systolic must be
- * greater than diastolic. Pulse is optional (same report, bpm). Reports
- * missing one side of the pair are skipped (visible in All Reports instead).
+ * Paired blood-pressure readings. Every systolic/diastolic pair in a report
+ * contributes one reading (morning+evening panels chart both), including a
+ * combined "120/80" result. Both sides must be positive numbers and systolic
+ * must be greater than diastolic. Pulse is optional (same report, bpm) and
+ * attaches to its pair, including a pulse listed before the pressure values.
+ * Unpaired sides are skipped (visible in
+ * All Reports instead).
  */
 export function collectBpEntries(reports: Report[]): BpEntry[] {
   const out: BpEntry[] = [];
   for (const r of [...reports].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const time = normalizeTime(r.measurementTime);
-    let systolic: number | null = null;
-    let diastolic: number | null = null;
-    let pulse: number | null = null;
-    let systolicIndex = -1;
-    let diastolicIndex = -1;
-    let pulseIndex: number | null = null;
-    r.results.forEach((res, i) => {
-      const name = res.testName.toLowerCase();
-      const unit = res.unit?.trim().toLowerCase();
-      if (systolic === null && unit === "mmhg" && matchAlias(name, SYSTOLIC_ALIASES)) {
-        systolic = parsePositive(res.value);
-        systolicIndex = i;
-      } else if (diastolic === null && unit === "mmhg" && matchAlias(name, DIASTOLIC_ALIASES)) {
-        diastolic = parsePositive(res.value);
-        diastolicIndex = i;
-      } else if (pulse === null && unit === "bpm" && matchAlias(name, PULSE_ALIASES)) {
-        pulse = parsePositive(res.value);
-        pulseIndex = i;
-      }
-    });
-    if (systolic !== null && diastolic !== null && systolic > diastolic) {
-      out.push({
+    type PendingResult = { value: number; index: number };
+    let pendingSystolic: PendingResult | null = null;
+    let pendingDiastolic: PendingResult | null = null;
+    let pendingPulse: PendingResult | null = null;
+    let lastEntry: BpEntry | null = null;
+    const emit = (systolic: number, diastolic: number, systolicIndex: number, diastolicIndex: number) => {
+      lastEntry = null;
+      const pulse = pendingPulse;
+      pendingPulse = null;
+      if (!(systolic > diastolic && diastolic > 0)) return;
+      lastEntry = {
         reportId: r.id,
         date: r.reportDate,
         time,
         systolic,
         diastolic,
-        pulse,
+        pulse: pulse?.value ?? null,
         systolicIndex,
         diastolicIndex,
-        pulseIndex,
+        pulseIndex: pulse?.index ?? null,
         seq: out.length,
-      });
-    }
+      };
+      out.push(lastEntry);
+    };
+    const emitPendingPair = () => {
+      if (!pendingSystolic || !pendingDiastolic) return;
+      emit(pendingSystolic.value, pendingDiastolic.value, pendingSystolic.index, pendingDiastolic.index);
+      pendingSystolic = null;
+      pendingDiastolic = null;
+    };
+    r.results.forEach((res, i) => {
+      const uk = unitKey(res.unit);
+      const bpUnitOk = uk === "mmhg";
+      // Combined "120/80" result under a blood-pressure name.
+      const combined = /^(\d{2,3})\s*\/\s*(\d{2,3})$/.exec(res.value.trim());
+      if (combined && bpUnitOk && matchAlias(res.testName, BP_COMBINED_ALIASES)) {
+        pendingSystolic = null;
+        pendingDiastolic = null;
+        emit(Number(combined[1]), Number(combined[2]), i, i);
+        return;
+      }
+      if (bpUnitOk && matchAlias(res.testName, SYSTOLIC_ALIASES)) {
+        lastEntry = null;
+        const v = parsePositive(res.value);
+        pendingSystolic = v !== null ? { value: v, index: i } : null;
+        if (v === null) pendingDiastolic = null;
+        emitPendingPair();
+      } else if (bpUnitOk && matchAlias(res.testName, DIASTOLIC_ALIASES)) {
+        lastEntry = null;
+        const v = parsePositive(res.value);
+        pendingDiastolic = v !== null ? { value: v, index: i } : null;
+        if (v === null) pendingSystolic = null;
+        emitPendingPair();
+      } else if (["bpm", "/min", "1/min", "beats/min", "beats/minute", "b/min"].includes(uk) && matchAlias(res.testName, PULSE_ALIASES)) {
+        const v = parsePositive(res.value);
+        if (v !== null) {
+          if (lastEntry && lastEntry.pulse === null) {
+            lastEntry.pulse = v;
+            lastEntry.pulseIndex = i;
+          } else {
+            pendingPulse = { value: v, index: i };
+          }
+        }
+      }
+    });
   }
   return sortByDateAndTime(out);
 }

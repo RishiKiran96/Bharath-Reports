@@ -11,6 +11,7 @@
 // - No reference bands, no diagnostic flags — observation only.
 
 import { useId } from "react";
+import "./care.css";
 import { careT } from "@/lib/i18n/care";
 import { formatDate } from "./format";
 
@@ -33,14 +34,14 @@ function pointKey(p: TrendChartPoint): string {
 }
 
 function fmtValue(v: number): string {
-  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(1)));
+  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));
 }
 
 type XY = { x: number; y: number; p: TrendChartPoint };
 
 const W = 320;
 const H = 170;
-const PAD = { top: 12, right: 16, bottom: 34, left: 38 };
+const PAD = { top: 23, right: 16, bottom: 34, left: 38 };
 const PLOT_W = W - PAD.left - PAD.right;
 const PLOT_H = H - PAD.top - PAD.bottom;
 

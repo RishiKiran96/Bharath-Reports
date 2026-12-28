@@ -1,0 +1,4 @@
+FROM alpine:3.23
+RUN apk add --no-cache iptables iproute2
+COPY --chmod=0555 network-guard.sh /usr/local/bin/network-guard
+ENTRYPOINT ["/usr/local/bin/network-guard"]

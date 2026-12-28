@@ -7,7 +7,7 @@ import { hmacHex } from '../src/crypto.js';
 import { createPglitePool, type DbPool } from '../src/db.js';
 import { buildApp } from '../src/app.js';
 import { CaptureGateway } from '../src/gateway.js';
-import { extractPdfText, looksMedical, OcrInputError, type OcrExtractRequest, type OcrGateway, OcrUpstreamError } from '../src/ocr.js';
+import { extractPdfText, looksMedical, OcrInputError, parseModelReply, type OcrExtractRequest, type OcrGateway, OcrUpstreamError } from '../src/ocr.js';
 import { makePdf } from './pdf-fixture.js';
 
 const ORIGIN = 'http://127.0.0.1:3101';
@@ -182,6 +182,36 @@ describe('config (ocr)', () => {
   });
 });
 
+describe('home medical device OCR', () => {
+  const glucose = { testName: 'Blood Glucose', value: '114', unit: null, referenceRange: null };
+
+  it('preserves a glucose value without guessing time, date, unit or context', () => {
+    const result = parseModelReply(JSON.stringify({
+      kind: 'report', source: 'glucometer', title: 'Blood glucose reading', labName: 'Device maker',
+      reportDate: null, measurementTime: '25:00', results: [{ ...glucose, referenceRange: '70–100' }],
+    }));
+    expect(result).toEqual({ type: 'report', report: {
+      source: 'glucometer', title: 'Blood glucose reading', labName: null,
+      reportDate: null, results: [glucose],
+    } });
+  });
+
+  it('does not collapse multiple device readings into a single date', () => {
+    expect(() => parseModelReply(JSON.stringify({
+      kind: 'report', source: 'glucometer', title: 'Blood glucose reading',
+      reportDate: '2026-09-05', results: [glucose, { ...glucose, value: '120' }],
+    }))).toThrow(OcrUpstreamError);
+    expect(() => parseModelReply(JSON.stringify({
+      kind: 'report', source: 'blood-pressure-monitor', title: 'Blood pressure reading',
+      reportDate: '2026-09-05', results: [
+        { testName: 'Systolic blood pressure', value: '122', unit: 'mmHg' },
+        { testName: 'Systolic blood pressure', value: '126', unit: 'mmHg' },
+        { testName: 'Diastolic blood pressure', value: '78', unit: 'mmHg' },
+      ],
+    }))).toThrow(OcrUpstreamError);
+  });
+});
+
 describe('ocr extract endpoint', () => {
   let app: any, db: DbPool, gateway: CaptureGateway, ocr: FakeOcrGateway;
   beforeEach(async () => { ({ app, db, gateway, ocr } = await setup()); });
@@ -267,6 +297,50 @@ describe('ocr extract endpoint', () => {
     expect(rows[0]).toMatchObject({ action: 'ocr_extract', ref_type: 'ocr', ref_id: null });
     expect(rows[0].user_id).toBeTruthy();
     expect(JSON.stringify(rows)).not.toMatch(/Haemoglobin|13\.2|City Diagnostics/);
+  });
+
+  it('device photo drafts persist reviewed glucose and blood-pressure results through report CRUD', async () => {
+    await db.execScript(readFileSync(join(__dirname, '..', 'migrations', '005_managed_profiles_timed.sql'), 'utf8'));
+    const { cookie } = await authed();
+    const person = await app.inject({
+      method: 'POST', url: '/api/v1/people', headers: { ...headers(), cookie },
+      payload: { displayName: 'Synthetic reader', relationship: 'self', consent: { accepted: true, version: 'pilot-v1' } },
+    });
+    expect(person.statusCode).toBe(201);
+    const url = `/api/v1/people/${person.json().person.id}/reports`;
+    const images = [
+      { source: 'glucometer', title: 'Blood glucose reading', measurementTime: '08:15', results: [
+        { testName: 'Blood Glucose', value: '112', unit: 'mg/dL', referenceRange: null },
+      ] },
+      { source: 'blood-pressure-monitor', title: 'Blood pressure reading', measurementTime: '09:30', results: [
+        { testName: 'Systolic blood pressure', value: '122', unit: 'mmHg', referenceRange: null },
+        { testName: 'Diastolic blood pressure', value: '78', unit: 'mmHg', referenceRange: null },
+        { testName: 'Pulse rate', value: '72', unit: 'bpm', referenceRange: null },
+      ] },
+    ];
+    for (const image of images) {
+      ocr.reply = JSON.stringify({ kind: 'report', ...image, reportDate: '2026-09-05', labName: null });
+      const extracted = await app.inject({
+        method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie },
+        payload: ocrBody(pngBytes().toString('base64')),
+      });
+      expect(extracted.statusCode).toBe(200);
+      expect(extracted.headers['x-ocr-file-storage']).toBe('none');
+      const draft = extracted.json().report;
+      expect(draft).toMatchObject(image);
+      const before = await app.inject({ method: 'GET', url, headers: { cookie } });
+      expect(before.json().reports).toHaveLength(images.indexOf(image));
+      const saved = await app.inject({
+        method: 'POST', url, headers: { ...headers(), cookie },
+        payload: { title: draft.title, reportDate: draft.reportDate, measurementTime: draft.measurementTime, results: draft.results.map((r: { testName: string; value: string; unit: string }) => ({ testName: r.testName, value: r.value, unit: r.unit })) },
+      });
+      expect(saved.statusCode).toBe(201);
+      const savedReport = saved.json().report;
+      expect(savedReport.measurementTime).toBe(image.measurementTime);
+      expect(savedReport.results).toEqual(expect.arrayContaining(image.results.map((r) => expect.objectContaining({ testName: r.testName, value: r.value, unit: r.unit }))));
+    }
+    const stored = await app.inject({ method: 'GET', url, headers: { cookie } });
+    expect(stored.json().reports).toHaveLength(2);
   });
 
   it('truncates long values to caps and caps results at 30', async () => {

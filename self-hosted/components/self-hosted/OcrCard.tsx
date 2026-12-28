@@ -26,6 +26,8 @@ import { t } from "@/lib/i18n/strings";
 import { reportT } from "@/lib/i18n/reports";
 
 const PDF_MAX_BYTES = 10 * 1024 * 1024; // 10 MiB, mirrors the server cap
+const PDF_MIN_BYTES = 10 * 1024; // mirrors the server minimum
+const IMAGE_MIN_BYTES = 10 * 1024; // mirrors the server minimum (decoded)
 
 export type OcrQueueItem = {
   id: string;
@@ -34,6 +36,8 @@ export type OcrQueueItem = {
   status: "queued" | "reading" | "done" | "rejected" | "error";
   previewUrl?: string;
   message?: string;
+  /** Server error code for failed items (drives retry availability). */
+  errorCode?: string;
 };
 
 export type OcrDraftResult = {
@@ -47,6 +51,8 @@ export type OcrDraftResult = {
 export type OcrDraft = {
   id: string;
   reportDate: string;
+  measurementTime?: string;
+  source?: OcrReport["source"];
   labName?: string;
   results: OcrDraftResult[];
   edited: boolean;
@@ -54,6 +60,7 @@ export type OcrDraft = {
 
 type OcrCardProps = {
   onTypeReport?: () => void;
+  firstReport?: boolean;
   extract: (
     imageBase64: string,
     mimeType: OcrMime,
@@ -111,6 +118,7 @@ async function startsWithPdfMagic(file: File): Promise<boolean> {
 
 function friendlyOcrError(e: unknown): string {
   if (e instanceof ApiClientError) {
+    if (e.code === "ocr_unavailable") return t("ocr.error.unavailable");
     if (e.code === "pdf_no_text") return t("error.ocr.pdfNoText");
     if (e.code === "pdf_too_long") return t("error.ocr.pdfTooLong");
     if (e.code === "ocr_monthly_limit") return t("error.ocr.monthlyLimit");
@@ -132,6 +140,10 @@ function friendlyOcrError(e: unknown): string {
  * ranges must not overwrite them. Synthetic-only use.
  */
 export function buildOcrDraft(report: OcrReport): OcrDraft {
+  const source = report.source ?? (
+    report.title === "Blood glucose reading" ? "glucometer" :
+      report.title === "Blood pressure reading" ? "blood-pressure-monitor" : undefined
+  );
   const results: OcrDraftResult[] = report.results.map((r) => ({
     testId: "",
     testName: r.testName,
@@ -141,15 +153,19 @@ export function buildOcrDraft(report: OcrReport): OcrDraft {
   }));
   return {
     id: uid(),
-    reportDate: report.reportDate ?? dateIso(0),
+    reportDate: report.reportDate ?? (source ? "" : dateIso(0)),
+    ...(source ? { source } : {}),
+    ...(report.measurementTime ? { measurementTime: report.measurementTime } : {}),
     ...(report.labName ? { labName: report.labName } : {}),
     results,
     edited: false,
   };
 }
 
-export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
+export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: OcrCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const reportMenuRef = useRef<HTMLDivElement>(null);
+  const addReportButtonRef = useRef<HTMLButtonElement>(null);
   const [ocrQueue, setOcrQueue] = useState<OcrQueueItem[]>([]);
   const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -165,6 +181,19 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
   // success/catch/finally writes so none fire after unmount. StrictMode-safe:
   // the effect setup re-arms it after the mount-time cleanup+re-setup cycle.
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    function dismissOnOutsidePointer(event: PointerEvent) {
+      if (event.target instanceof Node && !reportMenuRef.current?.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", dismissOnOutsidePointer, true);
+    return () => document.removeEventListener("pointerdown", dismissOnOutsidePointer, true);
+  }, [menuOpen]);
 
   // Object URLs are session-only; revoke them all, drop captured files and
   // cancel in-flight OCR when the card unmounts (logout, session reset,
@@ -195,7 +224,9 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
       const isPdf = f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
       const id = uid();
       filesRef.current.set(id, f);
-      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "queued", previewUrl: undefined };
+      const previewUrl = isPdf ? undefined : URL.createObjectURL(f);
+      if (previewUrl) previewUrls.current.add(previewUrl);
+      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "queued", previewUrl };
     });
     setOcrQueue((prev) => [...prev, ...items]);
   }
@@ -210,12 +241,18 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
       return;
     }
     if (!signal.aborted && runId === runIdRef.current) {
-      patchItem(id, { status: "reading", message: undefined });
+      patchItem(id, { status: "reading", message: undefined, errorCode: undefined });
     }
     try {
       let base64: string;
       let mimeType: OcrMime;
       if (item?.kind === "pdf") {
+        if (file.size < PDF_MIN_BYTES) {
+          if (!signal.aborted && runId === runIdRef.current) {
+            patchItem(id, { status: "error", message: t("ocr.error.tooSmall"), errorCode: "too_small" });
+          }
+          return;
+        }
         if (file.size > PDF_MAX_BYTES) {
           if (!signal.aborted && runId === runIdRef.current) {
             patchItem(id, { status: "error", message: t("ocr.pdfTooBig") });
@@ -236,6 +273,12 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
         const downscaled = downscaleToJpeg(img, 1600);
         base64 = downscaled.base64;
         mimeType = downscaled.mimeType;
+        if (Math.floor((base64.length * 3) / 4) < IMAGE_MIN_BYTES) {
+          if (!signal.aborted && runId === runIdRef.current) {
+            patchItem(id, { status: "error", message: t("ocr.error.tooSmall"), errorCode: "too_small" });
+          }
+          return;
+        }
       }
       if (signal.aborted || runId !== runIdRef.current) return;
       const res = await extract(base64, mimeType, signal);
@@ -250,14 +293,27 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
       }
     } catch (e) {
       // Cancellation is not a failure: stay silent and write nothing stale.
+      // A user-stopped run returns the in-flight item to queued so it can be
+      // read again instead of being stranded in "reading".
+      if (e instanceof DOMException && e.name === "AbortError") {
+        if (runId === runIdRef.current) patchItem(id, { status: "queued", message: undefined, errorCode: undefined });
+        return;
+      }
       if (signal.aborted || runId !== runIdRef.current) return;
-      if (e instanceof DOMException && e.name === "AbortError") return;
-      patchItem(id, { status: "error", message: friendlyOcrError(e) });
+      patchItem(id, {
+        status: "error",
+        message: friendlyOcrError(e),
+        errorCode: e instanceof ApiClientError ? e.code : undefined,
+      });
     }
   }
 
   async function onReadQueue() {
-    await runQueueSignal(ocrQueue.filter((it) => it.status === "queued" || it.status === "error").map((it) => it.id));
+    await runQueueSignal(
+      ocrQueue
+        .filter((it) => it.status === "queued" || (it.status === "error" && it.errorCode !== "ocr_unavailable" && it.errorCode !== "too_small"))
+        .map((it) => it.id),
+    );
   }
 
   /** Shared run wrapper: cancels any previous run, tracks the run id. */
@@ -320,6 +376,22 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
       setDraftError(t("error.pickTests"));
       return;
     }
+    if (draft.results.some((r) => !r.value.trim())) {
+      setDraftError(t("ocr.error.emptyValue"));
+      return;
+    }
+    if (draft.source && draft.results.some((r) => !r.unit?.trim())) {
+      setDraftError(t("ocr.error.deviceUnit"));
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.reportDate) || draft.reportDate > dateIso(0)) {
+      setDraftError(t("ocr.error.badDate"));
+      return;
+    }
+    if (draft.measurementTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.measurementTime)) {
+      setDraftError(t("ocr.error.badTime"));
+      return;
+    }
     setSavingDraftId(id);
     setDraftError(null);
     try {
@@ -343,6 +415,7 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
 
   /** Per-result remove (×) before save — drops the row from the draft. */
   function removeDraftResult(draftId: string, index: number) {
+    setDraftError(null);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId ? { ...d, edited: true, results: d.results.filter((_, i) => i !== index) } : d,
@@ -350,11 +423,20 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
     );
   }
 
+  function addDraftResult(draftId: string) {
+    setDraftError(null);
+    setOcrDrafts((prev) => prev.map((d) => d.id === draftId && d.results.length < 30
+      ? { ...d, edited: true, results: [...d.results, { testId: "", testName: "", value: "" }] }
+      : d));
+  }
+
   function updateDraft(id: string, patch: Partial<Omit<OcrDraft, "id" | "edited">>) {
+    setDraftError(null);
     setOcrDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch, edited: true } : d)));
   }
 
   function updateDraftResult(draftId: string, index: number, patch: Partial<OcrDraftResult>) {
+    setDraftError(null);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId
@@ -383,10 +465,17 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
   const canRead = ocrQueue.some((it) => it.status === "queued" || it.status === "error");
 
   return (
-    <section className="ocr-card report-intake" aria-label={reportT("add")}>
-      <div className="report-add-wrap" onKeyDown={e=>{if(e.key==="Escape")setMenuOpen(false);}}>
-      <button className="button button--primary" type="button" aria-expanded={menuOpen} aria-controls="report-add-options" onClick={()=>setMenuOpen(v=>!v)}>{reportT("add")} <span aria-hidden="true">{menuOpen?"−":"+"}</span></button>
+    <section className={`ocr-card report-intake${firstReport ? " report-intake--first" : ""}`} aria-label={reportT("add")}>
+      <div className="report-add-wrap" ref={reportMenuRef} onKeyDown={event => {
+        if (event.key === "Escape" && menuOpen) {
+          event.preventDefault();
+          setMenuOpen(false);
+          addReportButtonRef.current?.focus();
+        }
+      }}>
+      <button ref={addReportButtonRef} className={`button button--primary${firstReport ? " button--full" : ""}`} type="button" aria-expanded={menuOpen} aria-controls="report-add-options" onClick={()=>setMenuOpen(v=>!v)}>{firstReport ? t("records.empty.addFirst") : reportT("add")} <span aria-hidden="true">{menuOpen?"−":"+"}</span></button>
       {menuOpen && <div className="report-add-options" id="report-add-options" aria-label={reportT("choose")}>
+        <p className="ocr-note">{t("ocr.subtitle")}</p>
         {onTypeReport&&<button className="button" type="button" onClick={()=>{setMenuOpen(false);onTypeReport();}}>{reportT("type")}</button>}
         <label className="button ocr-btn">
           {reportT("photo")}
@@ -412,6 +501,11 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
         >
           {processing ? t("ocr.reading") : t("ocr.read")}
         </button>
+        {processing && (
+          <button className="button" type="button" onClick={() => runRef.current?.abort()}>
+            {t("ocr.stop")}
+          </button>
+        )}
       </div>
 
       <p className="ocr-note" role={processing?"status":undefined}>{processing&&<strong>{reportT("processing")} </strong>}{reportT("privacy")}</p>
@@ -422,6 +516,8 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
           {ocrQueue.map((item) => {
             const canRetry =
               !processing &&
+              item.errorCode !== "ocr_unavailable" &&
+              item.errorCode !== "too_small" &&
               (item.status === "error" || (item.status === "rejected" && item.kind === "pdf"));
             return (
               <li key={item.id} className="ocr-thumb">
@@ -466,7 +562,7 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
       {draftError && <p className="field__hint field__hint--error" role="alert">{draftError}</p>}
 
       {ocrDrafts.length > 0 && (
-        <div className="ocr-drafts" aria-label="Reports read from photos — review before saving">
+        <div className="ocr-drafts" aria-label={t("ocr.drafts.label")}>
           {ocrDrafts.map((d) => {
             const draftTitle =
               d.results.every((r) => r.testId)
@@ -485,6 +581,8 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
                   {t("form.willSave")} <strong>{draftTitle}</strong>
                 </p>
 
+                {d.source && <p className="ocr-note">{t("ocr.draft.deviceHint")}</p>}
+
                 <div className="draft-grid">
                   <div>
                     <label className="auth-card__label" htmlFor={`draft-date-${d.id}`}>{t("ocr.draft.dateLabel")}</label>
@@ -492,10 +590,21 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
                       id={`draft-date-${d.id}`}
                       className="cell-input"
                       type="date"
+                      max={dateIso(0)}
                       value={d.reportDate}
                       onChange={(e) => updateDraft(d.id, { reportDate: e.target.value })}
                     />
                   </div>
+                  {(d.source || d.measurementTime !== undefined) && <div>
+                    <label className="auth-card__label" htmlFor={`draft-time-${d.id}`}>{t("ocr.draft.timeLabel")}</label>
+                    <input
+                      id={`draft-time-${d.id}`}
+                      className="cell-input"
+                      type="time"
+                      value={d.measurementTime ?? ""}
+                      onChange={(e) => updateDraft(d.id, { measurementTime: e.target.value })}
+                    />
+                  </div>}
                   <div>
                     <label className="auth-card__label" htmlFor={`draft-lab-${d.id}`}>{t("ocr.draft.labLabel")}</label>
                     <input
@@ -567,6 +676,7 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
                               <button
                                 type="button"
                                 className="draft-results__remove"
+                                disabled={d.results.length <= 1}
                                 onClick={() => removeDraftResult(d.id, i)}
                                 aria-label={t("ocr.draft.removeResult", { index: i + 1 })}
                               >
@@ -579,6 +689,8 @@ export function OcrCard({ extract, onSave, onTypeReport }: OcrCardProps) {
                     </tbody>
                   </table>
                 </div>
+
+                {d.source && <button className="button" type="button" onClick={() => addDraftResult(d.id)} disabled={d.results.length >= 30 || savingDraftId === d.id}>{t("form.addRow")}</button>}
 
                 <div className="draft-card__actions">
                   <button

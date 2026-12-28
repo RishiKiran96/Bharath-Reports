@@ -12,6 +12,23 @@
 - Known inexpensive model allowlist: `glm-5.3-flash` and `deepseek-v4-flash`; the latter is text-only, so image extraction is unavailable with that configuration. No expensive fallback. Upstream retention/commercial-use approval remains unverified. OpenCode Go is documented as a coding-agent service: https://dev.opencode.ai/docs/go/ ; do not treat the development worker subscription as production OCR approval.
 - Migrations 003 (subscriptions/usage) and 004 (forward member-code generator hardening) are new. Migration 002 was restored byte-for-byte to preserve existing migration checksums. Apply reviewed grants explicitly; never erase an applied migration journal to bypass checksum checks.
 
+## Control Centre delta (2026-12-27)
+
+All `/api/v1/admin/*` routes require a valid admin session (`__Host-br_admin` HttpOnly cookie in production; separate from family sessions); unauthenticated requests return 401. Admin accounts are provisioned only on the host via `dist/src/admin-cli.js` (password + TOTP MFA); no self-signup/reset. Unsafe methods require exact Origin + JSON (global CSRF). Response is always no-store.
+
+- `GET /admin/session` → `{admin:{username}}` or 401
+- `POST /admin/auth/login` `{username,password}` → 202 `{mfaRequired:true,expiresInSeconds}` + pending MFA cookie; 401/429
+- `POST /admin/auth/mfa` `{code:"123456"}` → `{admin:{username}}` + admin session cookie; 401/429 (5 attempts per challenge; TOTP replay rejected)
+- `POST /admin/auth/logout` `{}` → 204 (revokes session)
+- `GET /admin/overview?range=today|7d|30d|90d`, `/admin/usage`, `/admin/infrastructure`, `/admin/security` → sanitized dashboard data (no PHI; feedback text only in feedback routes)
+- `GET /admin/feedback?status=&priority=&category=&q=&sort=newest|oldest&limit=1..100&offset=` → `{items,total,unreadCount}` (bounded; joined user is pseudonymous id/auth method/signup date/plan only)
+- `PATCH /admin/feedback/:id` `{status?,priority?,notes?,read?}` → `{item}`; updates existing `br.product_feedback`; audit-logged (no note text in audit metadata)
+- `POST /admin/feedback/:id/github` `{confirm:true}` → `{item,issueUrl}`; 503 `github_unavailable` if `GITHUB_TOKEN`/`GITHUB_REPO` unset; no call without explicit confirmation; existing issue URL returned idempotently
+- `GET /admin/feedback/export.csv` → CSV attachment (formula-injection escaped; audit-logged)
+- Admin auth/feedback failures/rate limits/CSRF rejections are recorded in `br.security_events` (hashed IP only); admin actions in `br.admin_audit_log`. Feedback submitted while signed in is linked via `product_feedback.user_id`; existing/anonymous feedback remains anonymous.
+
+Operational telemetry is server-side only: `br.app_events` stores allowlisted event names/reason codes; Umami receives sanitized pageviews/custom events via `proxy.ts`/`telemetry.ts`. No report contents, names, phone/email, query strings, feedback text, tokens or raw IPs are sent/logged.
+
 ## Historical v1 / v1.1 contract
 
 All endpoints `/api/v1`. Same-origin browser fetch, `credentials: 'same-origin'`, `cache: 'no-store'`. All responses no-store. JSON mutations require exact configured Origin. No browser auth token handling. Dates ISO `YYYY-MM-DD`; identifiers UUID; result values text (no medical interpretation). Error envelope `{error:{code:string,message:string}}`, generic safe message. Invalid inputs 400, no session 401, denied/not-owned 404 (no existence leak), conflict 409, abuse 429, media-type mismatch 415, unavailable 503. Validation strips/rejects unknown fields rather than mass assignment.

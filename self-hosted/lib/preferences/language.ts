@@ -10,8 +10,13 @@ export function isAppLang(value: unknown): value is AppLang {
   return value === "en" || value === "te" || value === "kn";
 }
 
-/** Read the persisted greeting language; defaults to "en" on SSR, missing or invalid values. */
+/** In-memory fallback when browser storage is unavailable: the switch still
+ *  applies for this page session instead of silently no-oping. */
+let memoryLang: AppLang | null = null;
+
+/** Read the chosen greeting language; defaults to "en" on SSR, missing or invalid values. */
 export function getLanguage(): AppLang {
+  if (memoryLang) return memoryLang;
   try {
     if (typeof window === "undefined") return "en";
     const stored = window.localStorage.getItem("br-lang");
@@ -24,11 +29,12 @@ export function getLanguage(): AppLang {
 /** Persist the greeting language. Invalid values are ignored and never written. */
 export function setLanguage(lang: unknown): void {
   if (!isAppLang(lang)) return;
+  memoryLang = lang;
   try {
     if (typeof window === "undefined") return;
     window.localStorage.setItem("br-lang", lang);
   } catch {
-    /* storage unavailable — language stays in-memory only */
+    /* storage unavailable — memoryLang above keeps the in-memory choice */
   }
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
     window.dispatchEvent(new Event("br-language-change"));

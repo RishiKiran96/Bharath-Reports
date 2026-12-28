@@ -5,12 +5,18 @@
 // (reference ranges come from the report, never guessed). Flags describe
 // position relative to the PRINTED range only — never a diagnosis.
 
-import { closestCatalog, type CatalogTest } from "@/lib/data/tests-catalog";
+import { TEST_CATALOG, type CatalogTest } from "@/lib/data/tests-catalog";
 import type { Report } from "@/lib/api/client";
 
 export type RangeFlag = "high" | "low" | "normal";
 
-export type ParsedRange = { low: number | null; high: number | null };
+export type ParsedRange = {
+  low: number | null;
+  high: number | null;
+  /** Printed with </> (strict): the bound itself is out of range. */
+  lowStrict?: boolean;
+  highStrict?: boolean;
+};
 
 /** First number in a free-text value like "13.2", "1,240", "72 mg/dL". */
 export function parseValue(text: string): number | null {
@@ -34,35 +40,49 @@ export function parseRange(text: string): ParsedRange | null {
     const high = Number(span[2]);
     if (Number.isFinite(low) && Number.isFinite(high) && low <= high) return { low, high };
   }
-  const max = t.match(/(?:<|≤|<=|up to|Up to|Upto|less than|Less than)\s*(-?\d+(?:\.\d+)?)/);
-  if (max) return { low: null, high: Number(max[1]) };
-  const min = t.match(/(?:>|≥|>=|above|Above|at least|At least|more than|More than)\s*(-?\d+(?:\.\d+)?)/);
-  if (min) return { low: Number(min[1]), high: null };
+  const max = t.match(/(<|≤|<=|up to|Upto|less than)\s*(-?\d+(?:\.\d+)?)/i);
+  if (max) return { low: null, high: Number(max[2]), highStrict: max[1].trim().toLowerCase() === "<" || /less/i.test(max[1]) };
+  const min = t.match(/(>|≥|>=|above|at least|more than)\s*(-?\d+(?:\.\d+)?)/i);
+  if (min) return { low: Number(min[2]), high: null, lowStrict: min[1].trim().toLowerCase() === ">" || /more|above/i.test(min[1]) };
   return null;
 }
 
 /** Position of a value relative to the printed range — arithmetic only. */
 export function flagOf(value: number | null, range: ParsedRange | null): RangeFlag | null {
   if (value === null || !range) return null;
-  if (range.high !== null && value > range.high) return "high";
-  if (range.low !== null && value < range.low) return "low";
+  if (range.high !== null && (value > range.high || (range.highStrict && value === range.high))) return "high";
+  if (range.low !== null && (value < range.low || (range.lowStrict && value === range.low))) return "low";
   return "normal";
 }
 
-/** Group key for a test: catalog id when the name matches, else normalized text. */
+/** Exact catalog match by canonical name or alias (never fuzzy/substring). */
+function exactCatalog(testName: string): CatalogTest | undefined {
+  const q = testName.trim().toLowerCase();
+  if (!q) return undefined;
+  return TEST_CATALOG.find((c) => c.name.toLowerCase() === q || c.aliases.some((a) => a.toLowerCase() === q));
+}
+
+/** Group key for a test: catalog id on an exact name/alias match, else normalized text. */
 export function testKeyOf(testName: string): string {
   const trimmed = testName.trim();
-  const catalog = closestCatalog(trimmed);
+  const catalog = exactCatalog(trimmed);
   return catalog ? catalog.id : trimmed.toLowerCase().replace(/\s+/g, " ");
 }
 
+/** History group key: test identity PLUS normalized unit (never chart/compare across units). */
+export function historyKeyOf(testName: string, unit?: string | null): string {
+  return `${testKeyOf(testName)}|${(unit ?? "").trim().toLowerCase().replace(/\s+/g, "")}`;
+}
+
 export function catalogFor(testName: string): CatalogTest | undefined {
-  return closestCatalog(testName.trim());
+  return exactCatalog(testName);
 }
 export type HistoryEntry = {
   reportId: string;
   reportTitle: string;
   date: string;
+  /** Stored measurement time (HH:mm) when the report has one; else null. */
+  time: string | null;
   valueText: string;
   valueNum: number | null;
   unit: string | null;
@@ -85,11 +105,14 @@ export type TestHistory = {
 export function buildTestHistories(reports: Report[]): Map<string, TestHistory> {
   const map = new Map<string, TestHistory>();
   const ordered = [...reports].sort(
-    (a, b) => b.reportDate.localeCompare(a.reportDate) || b.createdAt.localeCompare(a.createdAt),
+    (a, b) =>
+      b.reportDate.localeCompare(a.reportDate) ||
+      (b.measurementTime ?? "").localeCompare(a.measurementTime ?? "") ||
+      b.createdAt.localeCompare(a.createdAt),
   );
   for (const r of ordered) {
     for (const res of r.results) {
-      const key = testKeyOf(res.testName);
+      const key = historyKeyOf(res.testName, res.unit);
       if (!key) continue;
       const valueNum = parseValue(res.value);
       const range = res.referenceRange ? parseRange(res.referenceRange) : null;
@@ -97,6 +120,7 @@ export function buildTestHistories(reports: Report[]): Map<string, TestHistory> 
         reportId: r.id,
         reportTitle: r.title,
         date: r.reportDate,
+        time: r.measurementTime && /^\d{2}:\d{2}$/.test(r.measurementTime) ? r.measurementTime : null,
         valueText: res.value,
         valueNum,
         unit: res.unit ?? null,
@@ -139,16 +163,23 @@ const RANK: Record<RangeFlag, number> = { low: 0, normal: 1, high: 2 };
 /** Latest vs previous comparable values per test. Arithmetic, no advice. */
 export function changeBriefing(reports: Report[]): Briefing | null {
   const ordered = [...reports].sort(
-    (a, b) => b.reportDate.localeCompare(a.reportDate) || b.createdAt.localeCompare(a.createdAt),
+    (a, b) =>
+      b.reportDate.localeCompare(a.reportDate) ||
+      (b.measurementTime ?? "").localeCompare(a.measurementTime ?? "") ||
+      b.createdAt.localeCompare(a.createdAt),
   );
   if (ordered.length < 2) return null;
   const latest = ordered[0];
   const histories = buildTestHistories(reports);
   const items: ChangeItem[] = [];
+  const seenKeys = new Set<string>();
   // Latest report's results, compared with the most recent PRIOR value of the
-  // same test (from any earlier report).
+  // same test+unit (from any earlier report). Duplicate rows of the same
+  // test+unit in the latest report produce one item (first occurrence).
   for (const res of latest.results) {
-    const key = testKeyOf(res.testName);
+    const key = historyKeyOf(res.testName, res.unit);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
     const history = histories.get(key);
     if (!history) continue;
     const prior = history.entries.find((e) => e.reportId !== latest.id);
@@ -195,6 +226,10 @@ export function changeBriefing(reports: Report[]): Briefing | null {
     items,
     toward: items.filter((i) => i.direction === "toward").length,
     away: items.filter((i) => i.direction === "away").length,
-    same: items.filter((i) => i.direction === "same").length,
+    // "Steady" counts only truly unchanged values — a moved value with an
+    // indeterminate flag direction is neither toward/away nor steady.
+    same: items.filter(
+      (i) => i.direction === "same" && (i.delta === null ? i.prevText === i.currText : i.delta === 0),
+    ).length,
   };
 }

@@ -4,6 +4,7 @@ import LoginPage from "./login-form";
 
 export const dynamic = "force-dynamic";
 
-export default function Page() {
-  return <LoginPage />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ mode?: string; google?: string; expired?: string; logout?: string }> }) {
+  const params = await searchParams;
+  return <LoginPage initialSignup={params.mode === 'signup'} initialGoogleError={params.google === 'failed'} initialExpired={params.expired === '1'} initialLogoutFailed={params.logout === 'failed'} />;
 }

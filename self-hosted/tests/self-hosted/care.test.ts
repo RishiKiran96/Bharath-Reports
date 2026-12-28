@@ -98,6 +98,17 @@ test("collectGlucoseEntries keeps mg/dL and mmol/L in separate series", () => {
   assert.ok(series.every((s) => s.entries.every((e) => e.unit === s.unit)));
 });
 
+test("glucose from an unlabelled meter has its own series, apart from explicit random readings", () => {
+  const entries = collectGlucoseEntries([
+    report("meter", "2026-09-01", [{ testName: "Blood Glucose", value: "105", unit: "mg/dL" }]),
+    report("random", "2026-09-01", [{ testName: "Random Blood Sugar", value: "107", unit: "mg/dL" }]),
+    report("pre", "2026-09-01", [{ testName: "Pre-meal Blood Sugar", value: "110", unit: "mg/dL" }]),
+  ]);
+  const groups = groupGlucoseSeries(entries);
+  assert.deepEqual(groups.map((g) => g.context), ["unspecified", "random", "pre-meal"]);
+  assert.equal(normalizeGlucoseContext("Glucose"), "unspecified");
+});
+
 test("collectGlucoseEntries skips results missing unit, context or value", () => {
   const reports = [
     report("r1", "2026-09-01", [
@@ -177,6 +188,23 @@ test("paired systolic/diastolic with optional pulse form one entry", () => {
   assert.equal(s.latest!.diastolic, 76);
   assert.equal(s.systolicChange, -4);
   assert.equal(s.diastolicChange, -2);
+});
+
+test("device BP readings work in either result order and in combined form", () => {
+  const entries = collectBpEntries([
+    report("reversed", "2026-09-02", [
+      { testName: "Pulse rate", value: "72", unit: "/min" },
+      { testName: "Diastolic blood pressure", value: "78", unit: "mm Hg" },
+      { testName: "Systolic blood pressure", value: "122", unit: "mm Hg" },
+    ]),
+    report("combined", "2026-09-03", [
+      { testName: "Blood pressure", value: "120/80", unit: "mmHg" },
+      { testName: "Pulse rate", value: "74", unit: "bpm" },
+    ]),
+    report("zero", "2026-09-03", [{ testName: "Blood pressure", value: "120/00", unit: "mmHg" }]),
+  ]);
+  assert.deepEqual(entries.map((entry) => [entry.systolic, entry.diastolic, entry.pulse]), [[122, 78, 72], [120, 80, 74]]);
+  assert.deepEqual(entries.map((entry) => [entry.systolicIndex, entry.diastolicIndex, entry.pulseIndex]), [[2, 1, 0], [0, 0, 1]]);
 });
 
 test("reports missing one side of the pair, or with systolic<=diastolic, are skipped", () => {

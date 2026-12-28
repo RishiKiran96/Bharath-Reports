@@ -16,8 +16,11 @@ export default function ChangeBriefing({
   briefing: Briefing;
   onTestOpen: (key: string, name: string) => void;
 }) {
-  const changed = briefing.items.filter((i) => i.direction !== "same");
-  const shown = (changed.length > 0 ? changed : briefing.items).slice(0, 6);
+  const moved = briefing.items.filter(
+    (i) => i.direction !== "same" || (i.delta !== null && i.delta !== 0) || (i.delta === null && i.prevText !== i.currText),
+  );
+  const pool = moved.length > 0 ? moved : briefing.items;
+  const shown = pool.slice(0, 6);
 
   return (
     <section className="briefing" aria-label={reportT("changed")}>
@@ -39,12 +42,15 @@ export default function ChangeBriefing({
           </li>
         ))}
       </ul>
+      {pool.length > shown.length && (
+        <p className="briefing__more">{reportT("more", { count: pool.length - shown.length })}</p>
+      )}
     </section>
   );
 }
 
 function ChangeRow({ item, onTestOpen }: { item: ChangeItem; onTestOpen: (key: string, name: string) => void }) {
-  const arrow = item.direction === "toward" ? "↘" : item.direction === "away" ? "↗" : "→";
+  const arrow = item.delta !== null ? (item.delta > 0 ? "↗" : item.delta < 0 ? "↘" : "→") : item.direction === "toward" ? "↘" : item.direction === "away" ? "↗" : "→";
   const tone = item.direction === "toward" ? "toward" : item.direction === "away" ? "away" : "same";
   return (
     <div className="briefing__row">

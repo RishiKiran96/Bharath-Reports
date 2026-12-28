@@ -1,7 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import cookie from '@fastify/cookie';
-import { type AppConfig, RESERVED_SYNTHETIC_PHONE } from './config.js';
+import { type AppConfig, RESERVED_SYNTHETIC_PHONE, originAllowed } from './config.js';
+import { registerAdminRoutes } from './admin.js';
+import { startFeedbackTriageWorker } from './triage.js';
+import { logSecurityEvent, trackEvent } from './telemetry.js';
 import { hashToken, hmacHex, newMemberCode, newOtp6, newToken, safeEqualHex } from './crypto.js';
 import { withTx, type DbClient, type DbPool } from './db.js';
 import { CaptureGateway, NullGateway, type OtpGateway } from './gateway.js';
@@ -30,6 +34,8 @@ const NO_STORE = 'private, no-store';
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const REMEMBERED_SESSION_TTL_MS = 30 * SESSION_TTL_MS;
+const GOOGLE_FLOW_TTL_MS = 10 * 60 * 1000;
 const GLOBAL_SEND_CAP = 200; // per hour, durable
 const EXPORT_MAX_PEOPLE = 50;
 const EXPORT_MAX_REPORTS = 200;
@@ -73,17 +79,15 @@ function clientIp(req: FastifyRequest): string {
 
 async function rateTake(db: { query(a: string, b?: any[]): Promise<{ rows: any[]; rowCount: number }> }, key: string, windowMs: number, limit: number): Promise<boolean> {
   const now = new Date();
-  const rows = (await db.query('SELECT key, window_start, count FROM br.rate_buckets WHERE key=$1', [key])).rows;
-  if (rows.length === 0 || now.getTime() - new Date(rows[0].window_start).getTime() > windowMs) {
-    await db.query(
-      'INSERT INTO br.rate_buckets(key, window_start, count) VALUES ($1,$2,1) ON CONFLICT (key) DO UPDATE SET window_start=$2, count=1',
-      [key, now.toISOString()],
-    );
-    return true;
-  }
-  if (rows[0].count >= limit) return false;
-  await db.query('UPDATE br.rate_buckets SET count = count + 1 WHERE key=$1', [key]);
-  return true;
+  const cutoff = new Date(now.getTime() - windowMs).toISOString();
+  const result = await db.query(
+    `INSERT INTO br.rate_buckets(key, window_start, count) VALUES ($1,$2,1)
+     ON CONFLICT (key) DO UPDATE SET
+       window_start=CASE WHEN rate_buckets.window_start < $3 THEN $2 ELSE rate_buckets.window_start END,
+       count=CASE WHEN rate_buckets.window_start < $3 THEN 1 ELSE rate_buckets.count + 1 END
+     WHERE rate_buckets.window_start < $3 OR rate_buckets.count < $4
+     RETURNING count`, [key, now.toISOString(), cutoff, limit]);
+  return result.rows.length === 1;
 }
 
 async function audit(db: { query(a: string, b?: any[]): Promise<unknown> }, userId: string | null, action: string, refType: string | null, refId: string | null) {
@@ -97,15 +101,31 @@ async function audit(db: { query(a: string, b?: any[]): Promise<unknown> }, user
 // space). Each attempt is wrapped in a SAVEPOINT so a collision rolls back only
 // the insert, not the surrounding transaction. inviteId is null for
 // family-link-created accounts (migration 002 makes users.invite_id nullable).
-async function insertUser(db: { query(a: string, b?: any[]): Promise<unknown> }, phoneHmac: string, inviteId: string | null): Promise<{ id: string; memberCode: string }> {
+async function insertUser(db: DbClient, phoneHmac: string | null, inviteId: string | null, identity?: { type: 'google' | 'email'; hash: string }): Promise<{ id: string; memberCode: string; created: boolean }> {
   for (let attempt = 0; attempt < 8; attempt++) {
     const id = randomUUID();
     const memberCode = newMemberCode();
     try {
       await db.query('SAVEPOINT br_new_user');
-      await db.query('INSERT INTO br.users(id, phone_hmac, invite_id, member_code) VALUES ($1,$2,$3,$4)', [id, phoneHmac, inviteId, memberCode]);
+      const identityColumn = identity?.type === 'google' ? 'google_subject_hmac' : 'email_hmac';
+      if (identity) {
+        const inserted = await db.query(
+          `INSERT INTO br.users(id, phone_hmac, invite_id, member_code, ${identityColumn})
+           VALUES ($1,NULL,NULL,$2,$3) ON CONFLICT (${identityColumn}) DO NOTHING RETURNING id, member_code`,
+          [id, memberCode, identity.hash],
+        );
+        if (inserted.rows.length > 0) {
+          await db.query('RELEASE SAVEPOINT br_new_user');
+          return { id: inserted.rows[0].id, memberCode: inserted.rows[0].member_code, created: true };
+        }
+        const existing = await db.query(`SELECT id, member_code FROM br.users WHERE ${identityColumn}=$1`, [identity.hash]);
+        await db.query('RELEASE SAVEPOINT br_new_user');
+        if (existing.rows.length === 0) continue;
+        return { id: existing.rows[0].id, memberCode: existing.rows[0].member_code, created: false };
+      }
+      const inserted = await db.query('INSERT INTO br.users(id, phone_hmac, invite_id, member_code) VALUES ($1,$2,$3,$4) RETURNING id, member_code', [id, phoneHmac, inviteId, memberCode]);
       await db.query('RELEASE SAVEPOINT br_new_user');
-      return { id, memberCode };
+      return { id: inserted.rows[0].id, memberCode: inserted.rows[0].member_code, created: true };
     } catch (e: any) {
       await db.query('ROLLBACK TO SAVEPOINT br_new_user').catch(() => {});
       if (String(e?.code) === '23505' || String(e?.message ?? '').includes('member_code')) continue;
@@ -209,6 +229,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // No default request/body logs. No-store on every API response.
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('Cache-Control', NO_STORE);
+    if (config.isProduction) reply.header('Strict-Transport-Security', 'max-age=31536000');
     return payload;
   });
 
@@ -216,12 +237,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.addHook('preHandler', async (req, reply) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
     const origin = req.headers.origin;
-    if (origin !== config.appOrigin) {
+    const isAdminRoute = (req.url || '').startsWith('/api/v1/admin/');
+    if (!originAllowed(origin, config.appOrigin)) {
+      if (isAdminRoute) await logSecurityEvent(db, config, req, 'csrf_rejected', 'critical', 'admin_origin');
       reply.code(401);
       return reply.send(err('unauthorized'));
     }
     const ct = (req.headers['content-type'] ?? '').split(';')[0].trim();
     if (ct !== 'application/json') {
+      if (isAdminRoute) await logSecurityEvent(db, config, req, 'suspicious_request', 'warning', 'admin_content_type');
       reply.code(400);
       return reply.send(err('bad_request'));
     }
@@ -237,9 +261,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { id: s.user_id };
   }
 
-  function setSession(reply: any, token: string) {
+  function setSession(reply: any, token: string, ttlMs = SESSION_TTL_MS) {
     reply.setCookie(cookieName(config), token, {
-      path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProduction, maxAge: SESSION_TTL_MS / 1000,
+      path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProduction, maxAge: ttlMs / 1000,
     });
   }
 
@@ -265,6 +289,185 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   });
 
+  // Authorization code flow with browser-bound state and PKCE.
+  const googleCookie = config.isProduction ? '__Host-br_google' : 'br_google';
+  const googleEnabled = Boolean(config.googleClientId && config.googleClientSecret);
+  const phoneEnabled = config.appMode === 'synthetic' && config.otpDriver === 'synthetic';
+  const redirectUri = `${config.appOrigin}/api/v1/auth/google/callback`;
+  const googleCookieOptions = { path: '/', httpOnly: true, sameSite: 'lax' as const, secure: config.isProduction };
+  const emailEnabled = Boolean(config.brevoApiKey && config.authEmailFrom);
+  app.get('/api/v1/auth/options', async () => ({ google: googleEnabled, email: emailEnabled, phone: phoneEnabled }));
+  const emailRequest = z.object({ email: z.string().trim().email().max(254) }).strict();
+  const emailVerify = z.object({ challengeId: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }).strict();
+  app.post('/api/v1/auth/email/request', async (req, reply) => {
+    if (!emailEnabled) return reply.code(503).send(err('email_unavailable'));
+    const parsed = emailRequest.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send(err('bad_request'));
+    const email = parsed.data.email.toLowerCase();
+    const emailHash = hmacHex(config.pepper, 'email', email);
+    const accepted = { accepted: true, challengeId: randomUUID() };
+    const allowed = await withTx(db, async tx =>
+      await rateTake(tx, `email:ip:${clientIp(req)}:h`, 3600_000, 20) &&
+      await rateTake(tx, `email:address:${emailHash}:m`, 60_000, 1) &&
+      await rateTake(tx, `email:address:${emailHash}:h`, 3600_000, 5) &&
+      await rateTake(tx, 'email:global:d', 24 * 3600_000, 250));
+    if (!allowed) {
+      void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'email_request');
+      return reply.code(429).send(err('rate_limited'));
+    }
+    const code = newOtp6();
+    await db.query('DELETE FROM br.email_challenges WHERE expires_at < now()');
+    await db.query('INSERT INTO br.email_challenges(id,email_hmac,code_hash,expires_at) VALUES ($1,$2,$3,$4)',
+      [accepted.challengeId, emailHash, hmacHex(config.pepper,'email-otp',`${accepted.challengeId}:${code}`), new Date(Date.now()+OTP_TTL_MS).toISOString()]);
+    try {
+      const sent = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: { 'api-key': config.brevoApiKey!, 'content-type': 'application/json' },
+        body: JSON.stringify({ sender: { name: 'Bharath Reports', email: config.authEmailFrom }, to: [{ email }],
+          subject: 'Your Bharath Reports sign-in code', textContent: `Your sign-in code is ${code}. It expires in 5 minutes. If you did not request it, ignore this email.` }),
+      });
+      if (!sent.ok) throw new Error('email delivery failed');
+    } catch {
+      await db.query('DELETE FROM br.email_challenges WHERE id=$1', [accepted.challengeId]);
+      return reply.code(503).send(err('email_unavailable'));
+    }
+    return reply.code(202).send(accepted);
+  });
+  app.post('/api/v1/auth/email/verify', async (req, reply) => {
+    if (!emailEnabled) return reply.code(503).send(err('email_unavailable'));
+    const parsed = emailVerify.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send(err('bad_request'));
+    const { challengeId, code } = parsed.data;
+    const result = await withTx(db, async tx => {
+      if (!(await rateTake(tx, `email:verify:${clientIp(req)}:15m`, 15*60_000, 60))) return 'limited';
+      const challenge = (await tx.query('SELECT * FROM br.email_challenges WHERE id=$1 FOR UPDATE', [challengeId])).rows[0];
+      if (!challenge || challenge.consumed_at || challenge.attempts >= 5 || new Date(challenge.expires_at).getTime() < Date.now()) return null;
+      if (!safeEqualHex(challenge.code_hash, hmacHex(config.pepper,'email-otp',`${challengeId}:${code}`))) {
+        await tx.query('UPDATE br.email_challenges SET attempts=attempts+1 WHERE id=$1', [challengeId]);
+        return null;
+      }
+      const { id, created } = await insertUser(tx, null, null, { type: 'email', hash: challenge.email_hmac });
+      await tx.query('UPDATE br.email_challenges SET consumed_at=now() WHERE id=$1', [challengeId]);
+      const token = newToken();
+      await tx.query('INSERT INTO br.sessions(id, token_hash, user_id, expires_at) VALUES ($1,$2,$3,$4)',
+        [randomUUID(), hashToken(config.pepper, token), id, new Date(Date.now() + SESSION_TTL_MS).toISOString()]);
+      await audit(tx, id, 'auth.login', 'user', id);
+      return { token, id, created };
+    });
+    if (result === 'limited') {
+      void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'email_verify');
+      return reply.code(429).send(err('rate_limited'));
+    }
+    if (!result) {
+      void logSecurityEvent(db, config, req, 'user_auth_failed', 'warning', 'email');
+      return reply.code(401).send(err('unauthorized'));
+    }
+    if (result.created) await trackEvent(db, config, req, 'registration', { url: '/login', title: 'Sign in', reason: 'email' });
+    await trackEvent(db, config, req, 'login', { url: '/login', title: 'Sign in', reason: 'email' });
+    setSession(reply, result.token);
+    return reply.send({ user: { id: result.id }, csrfProtected: true });
+  });
+  app.post('/api/v1/auth/google/start', async (req, reply) => {
+    if (!googleEnabled) return reply.code(503).send(err('google_unavailable'));
+    const parsed = z.object({ rememberMe: z.boolean().optional() }).strict().safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send(err('bad_request'));
+    const allowed = await withTx(db, tx => rateTake(tx, `google:ip:${clientIp(req)}:h`, 3600_000, 30));
+    if (!allowed) {
+      void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'google_start');
+      return reply.code(429).send(err('rate_limited'));
+    }
+    const verifier = newToken();
+    // Bind the requested duration and flow issuance time to the browser's
+    // PKCE verifier. The signed state prevents toggling rememberMe in the callback.
+    const flow = `${verifier}.${parsed.data.rememberMe ? '1' : '0'}.${Date.now()}`;
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.search = new URLSearchParams({ client_id: config.googleClientId!, redirect_uri: redirectUri,
+      response_type: 'code', scope: 'openid email', state: hmacHex(config.pepper, 'google-state', flow),
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256' }).toString();
+    reply.setCookie(googleCookie, flow, { ...googleCookieOptions, maxAge: GOOGLE_FLOW_TTL_MS / 1000 });
+    return reply.send({ url: url.toString() });
+  });
+  app.get('/api/v1/auth/google/callback', async (req, reply) => {
+    const { code, state } = req.query as { code?: unknown; state?: unknown };
+    const flow = req.cookies[googleCookie];
+    reply.clearCookie(googleCookie, googleCookieOptions);
+    reply.header('Referrer-Policy', 'no-referrer');
+    const failed = async () => {
+      await logSecurityEvent(db, config, req, 'user_auth_failed', 'warning', 'google');
+      return reply.redirect('/login?google=failed');
+    };
+    if (!googleEnabled || typeof code !== 'string' || code.length > 2048 || typeof state !== 'string' ||
+        !flow || !safeEqualHex(state, hmacHex(config.pepper, 'google-state', flow))) return failed();
+    const match = /^([a-f0-9]{64})\.([01])\.(\d{13})$/.exec(flow);
+    if (!match) return failed();
+    const [, verifier, rememberMe, issuedAt] = match;
+    const age = Date.now() - Number(issuedAt);
+    if (age < 0 || age >= GOOGLE_FLOW_TTL_MS) return failed();
+    const sessionTtlMs = rememberMe === '1' ? REMEMBERED_SESSION_TTL_MS : SESSION_TTL_MS;
+    try {
+      const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        body: new URLSearchParams({ code, client_id: config.googleClientId!, client_secret: config.googleClientSecret!,
+          redirect_uri: redirectUri, grant_type: 'authorization_code', code_verifier: verifier }),
+      });
+      if (!tokenResponse.ok) return failed();
+      const tokens = await tokenResponse.json() as { access_token?: string };
+      if (!tokens.access_token) return failed();
+      const infoResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { Authorization: `Bearer ${tokens.access_token}` }, redirect: 'error', signal: AbortSignal.timeout(10000),
+      });
+      if (!infoResponse.ok) return failed();
+      const info = await infoResponse.json() as { sub?: unknown; email_verified?: unknown };
+      if (typeof info.sub !== 'string' || !info.sub || info.sub.length > 255 || info.email_verified !== true) return failed();
+      const subject = hmacHex(config.pepper, 'google-subject', info.sub);
+      const result = await withTx(db, async tx => {
+        const { id, created } = await insertUser(tx, null, null, { type: 'google', hash: subject });
+        const token = newToken();
+        await tx.query('INSERT INTO br.sessions(id, token_hash, user_id, expires_at) VALUES ($1,$2,$3,$4)',
+          [randomUUID(), hashToken(config.pepper, token), id, new Date(Date.now() + sessionTtlMs).toISOString()]);
+        await audit(tx, id, 'auth.login', 'user', id);
+        return { token, created };
+      });
+      if (result.created) await trackEvent(db, config, req, 'registration', { url: '/login', title: 'Sign in', reason: 'google' });
+      await trackEvent(db, config, req, 'login', { url: '/login', title: 'Sign in', reason: 'google' });
+      setSession(reply, result.token, sessionTtlMs);
+      return reply.redirect('/records');
+    } catch { return failed(); }
+  });
+  app.get('/api/v1/onboarding', async (req, reply) => {
+    const u = await currentUser(req);
+    if (!u) return reply.code(401).send(err('unauthorized'));
+    const { rows } = await db.query('SELECT tour_completed_at FROM br.users WHERE id=$1', [u.id]);
+    return reply.send({ completed: Boolean(rows[0]?.tour_completed_at) });
+  });
+  app.post('/api/v1/onboarding', async (req, reply) => {
+    const u = await currentUser(req);
+    if (!u) return reply.code(401).send(err('unauthorized'));
+    const { rows } = await db.query('UPDATE br.users SET tour_completed_at=now() WHERE id=$1 AND tour_completed_at IS NULL RETURNING id', [u.id]);
+    if (rows.length > 0) await trackEvent(db, config, req, 'onboarding_completed', { url: '/records', title: 'Records' });
+    return reply.code(204).send();
+  });
+  app.post('/api/v1/feedback', async (req, reply) => {
+    const body = req.body as { page?: unknown; category?: unknown; message?: unknown } | null;
+    if (!body || typeof body.page !== 'string' || !['home','login','profile','all','family','diabetes','hypertension','plan'].includes(body.page) ||
+        typeof body.category !== 'string' || !['suggestion','problem','other'].includes(body.category) ||
+        typeof body.message !== 'string' || !body.message.trim() || body.message.length > 1000) return reply.code(400).send(err('bad_request'));
+    const allowed = await withTx(db, tx => rateTake(tx, `feedback:ip:${clientIp(req)}:h`, 3600_000, 10));
+    if (!allowed) {
+      void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'feedback');
+      return reply.code(429).send(err('rate_limited'));
+    }
+    const feedbackUser = await currentUser(req);
+    await db.query('INSERT INTO br.product_feedback(id,page,category,message,user_id) VALUES ($1,$2,$3,$4,$5)',
+      [randomUUID(), body.page, body.category, body.message.trim(), feedbackUser?.id ?? null]);
+    await trackEvent(db, config, req, 'feedback_submitted', {
+      url: body.page === 'home' ? '/' : body.page === 'login' ? '/login' : '/records',
+      data: { page: body.page, category: body.category },
+    });
+    return reply.code(204).send();
+  });
+
   // ---- OTP request: generic response, no existence oracle ----
   app.post('/api/v1/auth/otp/request', async (req, reply) => {
     const parsed = otpRequestSchema.safeParse(req.body);
@@ -288,7 +491,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!(await rateTake(tx, `send:phone:${phoneHmac}:h`, 3600_000, 5))) return false;
       return true;
     }).catch(() => false);
-    if (!allowed) return reply.code(202).send({ accepted: true, challengeId: randomUUID() });
+    if (!allowed) {
+      void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'otp_request');
+      return reply.code(202).send({ accepted: true, challengeId: randomUUID() });
+    }
 
     const ok = await withTx(db, async (tx) => {
       // Bound table growth: expired challenges for this phone are pruned.
@@ -329,6 +535,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---- OTP verify: atomic consume, attempts persist on failure ----
   app.post('/api/v1/auth/otp/verify', async (req, reply) => {
+    if (!phoneEnabled) return reply.code(401).send(err('unauthorized'));
     const parsed = otpVerifySchema.safeParse(req.body);
     if (!parsed.success) { logValidation(config, 'otp/verify', parsed.error?.issues ?? []); return reply.code(400).send(err('bad_request')); }
     const { challengeId, code } = parsed.data;
@@ -361,11 +568,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const inv = (await tx.query('SELECT * FROM br.invitations WHERE token_hmac=$1 FOR UPDATE', [ch.invite_hmac])).rows[0];
       if (!inv) return null;
       let user = (await tx.query('SELECT * FROM br.users WHERE phone_hmac=$1 FOR UPDATE', [ch.phone_hmac])).rows[0];
+      let isNewUser = false;
       if (!user) {
         if (inv.consumed_at) return null; // consumed invite must not create a second account
         const created = await insertUser(tx, ch.phone_hmac, inv.id);
         await tx.query('UPDATE br.invitations SET consumed_at=$1, consumed_by_user_id=$2 WHERE id=$3', [new Date().toISOString(), created.id, inv.id]);
         user = { id: created.id, member_code: created.memberCode };
+        isNewUser = created.created;
       } else {
         if (inv.consumed_at && inv.consumed_by_user_id !== user.id) return null;
         if (!inv.consumed_at) {
@@ -378,11 +587,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         randomUUID(), hashToken(config.pepper, token), user.id, new Date(Date.now() + SESSION_TTL_MS).toISOString(),
       ]);
       await audit(tx, user.id, 'auth.login', 'user', user.id);
-      return { userId: user.id, token };
+      return { userId: user.id, token, created: isNewUser };
     }).catch(() => null);
 
-    if (result === 'limited') return reply.code(429).send(err('rate_limited'));
-    if (!result) return generic();
+    if (result === 'limited') {
+      void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'otp_verify');
+      return reply.code(429).send(err('rate_limited'));
+    }
+    if (!result) {
+      void logSecurityEvent(db, config, req, 'user_auth_failed', 'warning', 'otp');
+      return generic();
+    }
+    if (result.created) await trackEvent(db, config, req, 'registration', { url: '/login', title: 'Sign in', reason: 'otp' });
+    await trackEvent(db, config, req, 'login', { url: '/login', title: 'Sign in', reason: 'otp' });
     setSession(reply, result.token);
     return reply.send({ user: { id: result.userId }, csrfProtected: true });
   });
@@ -428,7 +645,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (token) {
       await db.query('UPDATE br.sessions SET revoked_at=$1 WHERE token_hash=$2', [new Date().toISOString(), hashToken(config.pepper, token)]);
     }
-    reply.clearCookie(cookieName(config), { path: '/' });
+    reply.clearCookie(cookieName(config), { path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProduction });
     return reply.code(204).send();
   });
 
@@ -499,22 +716,36 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!u) return reply.code(401).send(err('unauthorized'));
     const personId = (req.params as any).personId;
     const parsed = reportCreateSchema.safeParse(req.body);
-    if (!parsed.success || typeof personId !== 'string') { logValidation(config, 'report', parsed.error?.issues ?? []); return reply.code(400).send(err('bad_request')); }
-    if (!(await ownedPerson(u.id, personId))) return reply.code(404).send(err('not_found'));
+    if (!parsed.success || typeof personId !== 'string') {
+      logValidation(config, 'report', parsed.error?.issues ?? []);
+      await trackEvent(db, config, req, 'report_create_failed', { reason: 'validation', url: '/records', title: 'Records' });
+      return reply.code(400).send(err('bad_request'));
+    }
+    if (!(await ownedPerson(u.id, personId))) {
+      await trackEvent(db, config, req, 'report_create_failed', { reason: 'not_found', url: '/records', title: 'Records' });
+      return reply.code(404).send(err('not_found'));
+    }
     const b = parsed.data;
-    const report = await withTx(db, async (tx) => {
-      const rid = randomUUID();
-      await tx.query('INSERT INTO br.reports(id, person_id, title, report_date, lab_name, notes, measurement_time) VALUES ($1,$2,$3,$4,$5,$6,$7)', [
-        rid, personId, b.title, b.reportDate, b.labName ?? null, b.notes ?? null, normTime(b.measurementTime),
-      ]);
-      for (const r of b.results) {
-        await tx.query('INSERT INTO br.results(id, report_id, test_name, value, unit, reference_range) VALUES ($1,$2,$3,$4,$5,$6)', [
-          randomUUID(), rid, r.testName, r.value, r.unit ?? null, r.referenceRange ?? null,
+    let report;
+    try {
+      report = await withTx(db, async (tx) => {
+        const rid = randomUUID();
+        await tx.query('INSERT INTO br.reports(id, person_id, title, report_date, lab_name, notes, measurement_time) VALUES ($1,$2,$3,$4,$5,$6,$7)', [
+          rid, personId, b.title, b.reportDate, b.labName ?? null, b.notes ?? null, normTime(b.measurementTime),
         ]);
-      }
-      await audit(tx, u.id, 'report.create', 'report', rid);
-      return reportSnapshot(tx, rid);
-    });
+        for (const r of b.results) {
+          await tx.query('INSERT INTO br.results(id, report_id, test_name, value, unit, reference_range) VALUES ($1,$2,$3,$4,$5,$6)', [
+            randomUUID(), rid, r.testName, r.value, r.unit ?? null, r.referenceRange ?? null,
+          ]);
+        }
+        await audit(tx, u.id, 'report.create', 'report', rid);
+        return reportSnapshot(tx, rid);
+      });
+    } catch (e) {
+      await trackEvent(db, config, req, 'report_create_failed', { reason: 'error', url: '/records', title: 'Records' });
+      throw e;
+    }
+    await trackEvent(db, config, req, 'report_created', { url: '/records', title: 'Records' });
     return reply.code(201).send({ report });
   });
 
@@ -533,6 +764,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return true;
     });
     if (!done) return reply.code(404).send(err('not_found'));
+    await trackEvent(db, config, req, 'report_deleted', { url: '/records', title: 'Records' });
     return reply.code(204).send();
   });
 
@@ -628,6 +860,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
     if(!snapshot)return reply.code(400).send(err('export_too_large'));
     await audit(db, u.id, 'export', null, null);
+    await trackEvent(db, config, req, 'export_downloaded', { url: '/records', title: 'Records' });
     reply.header('Content-Disposition', 'attachment; filename="bharath-reports-export.json"');
     return reply.send({ schemaVersion: 1, exportedAt: new Date().toISOString(), people: snapshot.people, reports: snapshot.reports });
   });
@@ -679,6 +912,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
     if (out === 'duplicate') return reply.code(409).send(err('conflict'));
     if (out === 'limit') return reply.code(429).send(err('family_limit'));
+    await trackEvent(db, config, req, 'family_link_created', { url: '/records', title: 'Records', reason: 'code' });
     return reply.code(201).send({ member: out });
   });
 
@@ -728,13 +962,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Verify a family-link challenge: find-or-create the member user for that
   // phone (no profile created yet) and link it to the owner.
   app.post('/api/v1/family/links/verify', async (req, reply) => {
+    if (!phoneEnabled) return reply.code(503).send(err('otp_unavailable'));
     const u = await currentUser(req);
     if (!u) return reply.code(401).send(err('unauthorized'));
     const parsed = familyLinkVerifySchema.safeParse(req.body);
     if (!parsed.success) { logValidation(config, 'family/verify', parsed.error?.issues ?? []); return reply.code(400).send(err('bad_request')); }
     const { challengeId, code, displayName } = parsed.data;
     const ip = clientIp(req);
-    const generic = () => reply.code(401).send(err('unauthorized'));
+    // Bad/expired/consumed code: distinct code so clients don't mistake a
+    // wrong OTP for a session expiry (real session 401s stay 'unauthorized').
+    const generic = () => reply.code(401).send(err('otp_invalid'));
 
     const result = await withTx(db, async (tx) => {
       if (!(await rateTake(tx, `verify:ip:${ip}:15m`, 15 * 60_000, 60))) return 'limited' as const;
@@ -754,9 +991,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       }
       // Existing or new member user (new user has no profile yet).
       let member = (await tx.query('SELECT * FROM br.users WHERE phone_hmac=$1 FOR UPDATE', [ch.phone_hmac])).rows[0];
+      let isNewMember = false;
       if (!member) {
         const created = await insertUser(tx, ch.phone_hmac, null);
         member = { id: created.id };
+        isNewMember = created.created;
       }
       if (member.id === u.id) return 'self' as const;
       // Serialize per-owner family writes (same fix as by-code) so the limit
@@ -770,13 +1009,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       await tx.query('INSERT INTO br.family_links(owner_user_id, member_user_id, display_name) VALUES ($1,$2,$3)', [u.id, member.id, displayName]);
       await tx.query('UPDATE br.otp_challenges SET consumed_at=$1 WHERE id=$2', [new Date().toISOString(), challengeId]);
       await audit(tx, u.id, 'family_link.create', 'user', member.id);
-      return { userId: member.id, displayName, linkedAt: new Date().toISOString() };
+      return { userId: member.id, displayName, linkedAt: new Date().toISOString(), created: isNewMember };
     }).catch(() => null);
 
-    if (result === 'limited') return reply.code(429).send(err('rate_limited'));
+    if (result === 'limited') {
+      void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'family_verify');
+      return reply.code(429).send(err('rate_limited'));
+    }
     if (result === 'self' || result === 'duplicate') return reply.code(409).send(err('conflict'));
     if (result === 'limit') return reply.code(429).send(err('family_limit'));
-    if (!result) return generic();
+    if (!result) {
+      void logSecurityEvent(db, config, req, 'user_auth_failed', 'warning', 'family_verify');
+      return generic();
+    }
+    if (result.created) await trackEvent(db, config, req, 'registration', { url: '/records', title: 'Records', reason: 'family' });
+    await trackEvent(db, config, req, 'family_link_created', { url: '/records', title: 'Records', reason: 'phone' });
     return reply.code(201).send({ member: result });
   });
 
@@ -794,6 +1041,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return true;
     });
     if (!done) return reply.code(404).send(err('not_found'));
+    await trackEvent(db, config, req, 'family_link_removed', { url: '/records', title: 'Records' });
     return reply.code(204).send();
   });
 
@@ -816,44 +1064,65 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     ];
     for (const l of limits) {
       if (!(await rateTake(db, l.key, l.windowMs, l.limit))) {
+        void logSecurityEvent(db, config, req, 'rate_limited', 'warning', 'ocr_extract');
+        await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'rate_limited', url: '/records', title: 'Records' });
         reply.header('Retry-After', String(await ocrRetryAfter(db, l.key, l.windowMs)));
         return reply.code(429).send(err('rate_limited'));
       }
     }
 
     const parsed = ocrExtractSchema.safeParse(req.body);
-    if (!parsed.success) { logValidation(config, 'ocr/extract', parsed.error?.issues ?? []); return reply.code(400).send(err('bad_request')); }
+    if (!parsed.success) {
+      logValidation(config, 'ocr/extract', parsed.error?.issues ?? []);
+      await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'validation', url: '/records', title: 'Records' });
+      return reply.code(400).send(err('bad_request'));
+    }
     const { imageBase64, mimeType } = parsed.data;
 
     // Concurrency cap for expensive PDF text extraction (cheap photos are not
     // subject to it). Checked before quota so a busy slot is never charged for
     // work it cannot do. The permit is released in the finally below.
     const isPdf = mimeType === 'application/pdf';
-    if (!ocrAvailable) return reply.code(503).send(err('ocr_unavailable'));
-    if (!isPdf && config.opencodeGoModel === 'deepseek-v4-flash') return reply.code(503).send(err('ocr_unavailable'));
-    if (ocrConcurrentPdf >= OCR_MAX_CONCURRENT_PDF) {
-      reply.header('Retry-After', '10');
-      return reply.code(429).send(err('ocr_busy'));
+    if (!ocrAvailable || (!isPdf && config.opencodeGoModel === 'deepseek-v4-flash')) {
+      await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'unavailable', url: '/records', title: 'Records' });
+      return reply.code(503).send(err('ocr_unavailable'));
     }
-    ocrConcurrentPdf++;
+    // PDF concurrency permit applies to PDFs only (cheap photos are not
+    // subject to it), as documented above.
+    if (isPdf) {
+      if (ocrConcurrentPdf >= OCR_MAX_CONCURRENT_PDF) {
+        await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'busy', url: '/records', title: 'Records' });
+        reply.header('Retry-After', '10');
+        return reply.code(429).send(err('ocr_busy'));
+      }
+      ocrConcurrentPdf++;
+    }
 
-    try {
-      // Atomic monthly OCR reservation BEFORE any provider/parser work. The
-      // per-user/ip hour+day buckets above also apply; this is the plan-scoped
-      // monthly cap. Exhausted -> 429 ocr_monthly_limit with Retry-After.
+    // Monthly quota is reserved only AFTER input validation (decode + PDF
+    // parse/medical gate) succeeds, immediately before the model call — so
+    // malformed/too-small/rejected files never burn quota. The reservation
+    // itself stays atomic; exhausted -> false.
+    const reserveQuota = async (): Promise<boolean> => {
       const ent = await entitlementFor(db, u.id);
       const reserved = await reserveOcrMonthly(db, u.id, utcMonthKey(), ent.ocrPerMonth);
       if (reserved === null) {
+        await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'quota', url: '/records', title: 'Records' });
         reply.header('Retry-After', String(secondsUntilUtcMonthEnd()));
-        return reply.code(429).send(err('ocr_monthly_limit'));
+        return false;
       }
-      if (!ocrAvailable) return reply.code(503).send(err('ocr_unavailable'));
+      return true;
+    };
+
+    try {
 
       let decoded;
       try {
         decoded = decodeAndSniff(mimeType, imageBase64);
       } catch (e) {
-        if (e instanceof OcrInputError) return reply.code(e.status).send(err(e.code));
+        if (e instanceof OcrInputError) {
+          await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'input', url: '/records', title: 'Records' });
+          return reply.code(e.status).send(err(e.code));
+        }
         throw e;
       }
 
@@ -868,8 +1137,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         try {
           pdfText = await extractPdfText(decoded.bytes);
         } catch (e) {
-          if (e instanceof OcrInputError) return reply.code(e.status).send(err(e.code));
+          if (e instanceof OcrInputError) {
+            await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'input', url: '/records', title: 'Records' });
+            return reply.code(e.status).send(err(e.code));
+          }
           if (e instanceof OcrUpstreamError) {
+            await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'upstream', url: '/records', title: 'Records' });
             console.log(`[ocr] upstream ${e.code}`);
             return reply.code(502).send(err('ocr_upstream'));
           }
@@ -877,24 +1150,29 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         }
         if (!looksMedical(pdfText)) {
           await audit(db, u.id, 'ocr_extract', 'ocr', null);
+          await trackEvent(db, config, req, 'ocr_extract_success', { reason: 'rejected', url: '/records', title: 'Records' });
           reply.header('X-Ocr-Image-Storage', 'none');
           reply.header('X-Ocr-File-Storage', 'none');
           return reply.send({ report: null, rejected: true });
         }
+        if (!(await reserveQuota())) return reply.code(429).send(err('ocr_monthly_limit'));
         try {
           modelContent = await ocrGateway.extract({ mimeType: decoded.mimeType, text: pdfText });
         } catch (e) {
           if (e instanceof OcrUpstreamError) {
+            await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'upstream', url: '/records', title: 'Records' });
             console.log(`[ocr] upstream ${e.code}`);
             return reply.code(502).send(err('ocr_upstream'));
           }
           throw e;
         }
       } else {
+        if (!(await reserveQuota())) return reply.code(429).send(err('ocr_monthly_limit'));
         try {
           modelContent = await ocrGateway.extract({ mimeType: decoded.mimeType, dataUrl: decoded.dataUrl });
         } catch (e) {
           if (e instanceof OcrUpstreamError) {
+            await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'upstream', url: '/records', title: 'Records' });
             console.log(`[ocr] upstream ${e.code}`);
             return reply.code(502).send(err('ocr_upstream'));
           }
@@ -907,6 +1185,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         outcome = parseModelReply(modelContent);
       } catch (e) {
         if (e instanceof OcrUpstreamError) {
+          await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'upstream', url: '/records', title: 'Records' });
           console.log(`[ocr] upstream ${e.code}`);
           return reply.code(502).send(err('ocr_upstream'));
         }
@@ -921,15 +1200,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       // the newer name; X-Ocr-Image-Storage is kept for backward compatibility.
       reply.header('X-Ocr-Image-Storage', 'none');
       reply.header('X-Ocr-File-Storage', 'none');
+      await trackEvent(db, config, req, 'ocr_extract_success', { reason: outcome.type === 'reject' ? 'rejected' : 'accepted', url: '/records', title: 'Records' });
       if (outcome.type === 'reject') {
         return reply.send({ report: null, rejected: true });
       }
       return reply.send({ report: outcome.report, rejected: false });
+    } catch (e) {
+      await trackEvent(db, config, req, 'ocr_extract_failed', { reason: 'error', url: '/records', title: 'Records' });
+      throw e;
     } finally {
-      ocrConcurrentPdf = Math.max(0, ocrConcurrentPdf - 1);
+      if (isPdf) ocrConcurrentPdf = Math.max(0, ocrConcurrentPdf - 1);
     }
   });
 
+  await registerAdminRoutes(app, { config, db });
+  startFeedbackTriageWorker(db, config);
   return app;
 }
 

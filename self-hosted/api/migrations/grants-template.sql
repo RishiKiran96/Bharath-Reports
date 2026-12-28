@@ -14,9 +14,23 @@
 --   GRANT SELECT, INSERT, UPDATE, DELETE ON br.ocr_monthly_usage TO br_runtime;
 --   REVOKE INSERT, UPDATE, DELETE ON br.subscriptions FROM br_runtime;
 --   GRANT SELECT, INSERT ON br.audit_events TO br_runtime;
+--   GRANT SELECT, INSERT, UPDATE, DELETE ON br.email_challenges TO br_runtime;
+--   GRANT SELECT, INSERT, UPDATE ON br.product_feedback TO br_runtime;
 --   GRANT SELECT ON br.schema_migrations TO br_runtime;
+--   -- Control Centre (migration 007): admin auth, audit, security and app events.
+--   GRANT SELECT, INSERT, UPDATE, DELETE ON
+--     br.admin_users, br.admin_sessions, br.admin_login_challenges TO br_runtime;
+--   GRANT SELECT, INSERT ON
+--     br.admin_audit_log, br.security_events, br.app_events TO br_runtime;
+--   GRANT SELECT ON br.ops_uptime_monitors, br.ops_uptime_hourly,
+--     br.ops_host_snapshot, br.ops_host_history, br.ops_containers,
+--     br.ops_container_events, br.ops_backup_runs, br.ops_alert_state,
+--     br.ops_notifications, br.ops_ssl_status TO br_runtime;
+--   -- Dedicated monitoring worker role (br_monitor) is created by bootstrap.cjs.
+--   -- It has column-limited SELECT on feedback/security/users/reports and full
+--   -- DML only on br.ops_* tables; never on clinical tables.
 --   Grant each new table explicitly; no blanket privileges on future tables.
---   REVOKE UPDATE, DELETE ON br.audit_events FROM br_runtime;
+--   REVOKE UPDATE, DELETE ON br.audit_events, br.admin_audit_log, br.security_events, br.app_events FROM br_runtime;
 --   REVOKE CREATE ON SCHEMA br FROM br_runtime;
 --
 -- Migration role: owns schema and applies versioned migrations only.
