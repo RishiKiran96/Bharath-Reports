@@ -109,6 +109,7 @@ services:
     image: bharath-reports-api:local
     volumes:
       - ../kattappa/secrets/github-app.pem:/run/secrets/github-app.pem:ro
+      - ../kattappa/feedback-status:/run/kattappa-status:ro
     logging: *default-logging
     network_mode: "service:network-guard"
     environment:

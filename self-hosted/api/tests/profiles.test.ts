@@ -282,7 +282,7 @@ describe('report measurementTime + transfer', () => {
     const audit = (await db.query("SELECT action, ref_type, ref_id FROM br.audit_events WHERE action='report.transfer'")).rows;
     expect(audit).toHaveLength(1);
     expect(audit[0]).toEqual({ action: 'report.transfer', ref_type: 'report', ref_id: rid });
-    expect(JSON.stringify(audit)).not.toMatch(/BP|120|mmHg/);
+    // The exact three-field comparison above ensures no measurement data was audited.
   });
 
   it('transfer: same target 409; missing/cross-user 404', async () => {

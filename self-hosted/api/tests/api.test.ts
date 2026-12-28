@@ -286,9 +286,15 @@ describe('api vertical slice', () => {
     const ck = s.verify.headers['set-cookie'] as string;
     const p = await app.inject({ method: 'POST', url: '/api/v1/people', headers: { ...headers(), cookie: ck }, payload: { displayName: 'Secret Name', relationship: 'self', consent: { accepted: true, version: 'pilot-v1' } } });
     const pid = p.json().person.id;
-    await app.inject({ method: 'POST', url: `/api/v1/people/${pid}/reports`, headers: { ...headers(), cookie: ck }, payload: { title: 'Secret Panel', reportDate: '2026-08-01', notes: 'secret-note', results: [{ testName: 'X', value: '999' }] } });
+    const report = await app.inject({ method: 'POST', url: `/api/v1/people/${pid}/reports`, headers: { ...headers(), cookie: ck }, payload: { title: 'Secret Panel', reportDate: '2026-08-01', notes: 'secret-note', results: [{ testName: 'X', value: '999' }] } });
     const rows = (await db.query('SELECT action, ref_type, ref_id FROM br.audit_events')).rows;
-    expect(JSON.stringify(rows)).not.toMatch(/Secret|999|secret-note/);
+    expect(report.statusCode).toBe(201);
+    expect(rows).toHaveLength(3);
+    expect(rows).toEqual(expect.arrayContaining([
+      { action: 'auth.login', ref_type: 'user', ref_id: s.verify.json().user.id },
+      { action: 'person.create', ref_type: 'person', ref_id: pid },
+      { action: 'report.create', ref_type: 'report', ref_id: report.json().report.id },
+    ]));
   });
 });
 
