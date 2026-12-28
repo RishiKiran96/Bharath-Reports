@@ -238,6 +238,23 @@ test("OCR passes AbortSignal through and cancels on unmount (no stale writes)", 
   assert.ok(ocr.includes("signal.aborted"), "OcrCard must guard state writes with signal.aborted");
 });
 
+test("OCR reads files automatically on selection and shows the PDF limit", () => {
+  const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
+  // Selecting a file starts the queued run without a second button tap.
+  assert.match(ocr, /void runQueueSignal\(\[\.\.\.prior,\s*\.\.\.items\]\)/);
+  // The freshly queued items are not in state yet, so kind is passed
+  // explicitly instead of looked up from the stale ocrQueue state.
+  assert.match(ocr, /processItem\(id:\s*string,\s*kind:/);
+  const processItemBody = ocr.slice(ocr.indexOf("async function processItem"), ocr.indexOf("async function onReadQueue"));
+  assert.ok(!processItemBody.includes("ocrQueue"), "processItem must not rely on stale queue state for kind");
+  // The upload menu states the PDF size/page limits before a file is chosen.
+  assert.match(ocr, /ocr\.pdfLimitHint/);
+  assert.match(ocr, /PDF_MAX_BYTES = 25 \* 1024 \* 1024/);
+  const strings = readFileSync(join("lib", "i18n", "strings.ts"), "utf8");
+  assert.ok(strings.includes("25 MB"), "PDF limit copy must state 25 MB");
+  assert.ok(strings.includes("50 pages"), "PDF limit copy must state 50 pages");
+});
+
 test("OCR cleanup invalidates the run and gates post-unmount saves (source regression)", () => {
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
   // Cleanup aborts the run AND bumps the run id, so a stale onReadQueue

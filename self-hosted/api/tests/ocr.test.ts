@@ -415,9 +415,9 @@ describe('ocr extract endpoint', () => {
       expect(ocr.calls.length).toBe(0);
     });
 
-    it('400 on PDF above the 10MiB size cap', async () => {
+    it('400 on PDF above the 25MiB size cap', async () => {
       const { cookie } = await authed();
-      const big = Buffer.concat([Buffer.from('%PDF-1.4'), Buffer.alloc(10 * 1024 * 1024 + 1, 0x20)]);
+      const big = Buffer.concat([Buffer.from('%PDF-1.4'), Buffer.alloc(25 * 1024 * 1024 + 1, 0x20)]);
       const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(big) });
       expect(r.statusCode).toBe(400);
       expect(r.json().error.code).toBe('bad_request');
@@ -465,7 +465,7 @@ describe('ocr extract endpoint', () => {
       expect(ocr.calls.length).toBe(1);
       expect(ocr.calls[0].mimeType).toBe(PDF);
       expect(ocr.calls[0].text).toMatch(/Haemoglobin/);
-      expect((ocr.calls[0].text ?? '').length).toBeLessThanOrEqual(6000);
+      expect((ocr.calls[0].text ?? '').length).toBeLessThanOrEqual(24000);
       // audit: action only, no clinical values or extracted text
       const rows = (await db.query("SELECT action, ref_type, ref_id FROM br.audit_events WHERE action='ocr_extract'")).rows;
       expect(rows).toHaveLength(1);
@@ -483,7 +483,7 @@ describe('ocr extract endpoint', () => {
 
     it('PDF longer than the bounded structuring limit -> 422 pdf_too_long (no silent truncation)', async () => {
       const { cookie } = await authed();
-      const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(makePdf('Haemoglobin '.repeat(900), MIN)) });
+      const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(makePdf('Haemoglobin '.repeat(2500), MIN)) });
       expect(r.statusCode).toBe(422);
       expect(r.json().error.code).toBe('pdf_too_long');
       expect(ocr.calls.length).toBe(0);

@@ -3,6 +3,8 @@
 // "Add by photo" card — compact right-side OCR client flow (F7).
 // - Multi-select photos/PDF; images are downscaled in-browser (canvas),
 //   PDFs are sent whole (base64) — SEQUENTIALLY to POST /api/v1/ocr/extract.
+// - Selecting a file starts reading it immediately; the Read button remains
+//   only to re-run items left queued (e.g. after Stop) or failed.
 // - Files are processed in memory and never stored on our servers.
 // - Failed photos get a per-photo Retry that reuses the SAME file; cancelled
 //   runs never surface a retry (aborted work writes nothing). Rejected PDFs
@@ -25,7 +27,7 @@ import { TestSelect } from "./TestSelect";
 import { t } from "@/lib/i18n/strings";
 import { reportT } from "@/lib/i18n/reports";
 
-const PDF_MAX_BYTES = 10 * 1024 * 1024; // 10 MiB, mirrors the server cap
+const PDF_MAX_BYTES = 25 * 1024 * 1024; // 25 MiB, mirrors the server cap
 const PDF_MIN_BYTES = 10 * 1024; // mirrors the server minimum
 const IMAGE_MIN_BYTES = 10 * 1024; // mirrors the server minimum (decoded)
 
@@ -228,12 +230,20 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       if (previewUrl) previewUrls.current.add(previewUrl);
       return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "queued", previewUrl };
     });
+    // Items still waiting from an earlier selection (e.g. after Stop) are
+    // read along with the new ones, exactly as the manual Read button did.
+    const prior = ocrQueue
+      .filter((it) => it.status === "queued" || (it.status === "error" && it.errorCode !== "ocr_unavailable" && it.errorCode !== "too_small"))
+      .map((it) => ({ id: it.id, kind: it.kind }));
     setOcrQueue((prev) => [...prev, ...items]);
+    // Selecting a file starts reading it right away — no second button tap.
+    // `kind` is passed explicitly because the queued state above has not
+    // re-rendered yet, so processItem cannot look the item up by id.
+    void runQueueSignal([...prior, ...items]);
   }
 
-  async function processItem(id: string, signal: AbortSignal, runId: number) {
+  async function processItem(id: string, kind: OcrQueueItem["kind"], signal: AbortSignal, runId: number) {
     const file = filesRef.current.get(id);
-    const item = ocrQueue.find((it) => it.id === id);
     if (!file) {
       if (!signal.aborted && runId === runIdRef.current) {
         patchItem(id, { status: "error", message: t("ocr.brokenImage") });
@@ -246,7 +256,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     try {
       let base64: string;
       let mimeType: OcrMime;
-      if (item?.kind === "pdf") {
+      if (kind === "pdf") {
         if (file.size < PDF_MIN_BYTES) {
           if (!signal.aborted && runId === runIdRef.current) {
             patchItem(id, { status: "error", message: t("ocr.error.tooSmall"), errorCode: "too_small" });
@@ -312,13 +322,13 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     await runQueueSignal(
       ocrQueue
         .filter((it) => it.status === "queued" || (it.status === "error" && it.errorCode !== "ocr_unavailable" && it.errorCode !== "too_small"))
-        .map((it) => it.id),
+        .map((it) => ({ id: it.id, kind: it.kind })),
     );
   }
 
   /** Shared run wrapper: cancels any previous run, tracks the run id. */
-  async function runQueueSignal(ids: string[]) {
-    if (ids.length === 0) return;
+  async function runQueueSignal(items: Array<Pick<OcrQueueItem, "id" | "kind">>) {
+    if (items.length === 0) return;
     // Cancel any previous run before starting a new one (reset semantics).
     runRef.current?.abort();
     const ac = new AbortController();
@@ -326,9 +336,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     const runId = ++runIdRef.current;
     setProcessing(true);
     try {
-      for (const id of ids) {
+      for (const { id, kind } of items) {
         if (ac.signal.aborted) break;
-        await processItem(id, ac.signal, runId);
+        await processItem(id, kind, ac.signal, runId);
       }
     } finally {
       // Only the latest run may clear the busy flag — a stale run must not
@@ -339,8 +349,10 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
 
   /** Per-photo retry: reuses the SAME file (never re-picking or re-upload). */
   function retryItem(id: string) {
+    const item = ocrQueue.find((it) => it.id === id);
+    if (!item) return;
     patchItem(id, { status: "queued", message: undefined });
-    void runQueueSignal([id]);
+    void runQueueSignal([{ id, kind: item.kind }]);
   }
 
   function addDraft(report: OcrReport) {
@@ -489,6 +501,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           {reportT("pdf")}
           <input className="visually-hidden" type="file" accept=".pdf,application/pdf" multiple onChange={handleFiles} disabled={processing} />
         </label>
+        <p className="ocr-note">{t("ocr.pdfLimitHint")}</p>
       </div>}
       </div>
       {(ocrQueue.length>0||ocrDrafts.length>0||draftError)&&<div className="report-intake__body">
