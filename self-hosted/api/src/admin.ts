@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Pool } from 'pg';
 import { formatAgentModelRef } from './config.js';
-import { createGithubIssue, resolveGithubAuthToken } from './github.js';
+import { createGithubIssue, queueGithubIssue, resolveGithubAuthToken } from './github.js';
 import { safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
 import type { AppConfig } from './config.js';
 import type { DbPool } from './db.js';
@@ -62,9 +62,15 @@ const AGENT_ROLE_SETTING_KEYS: Record<AgentRole, string> = {
   review: 'agent_review_model',
   orchestration: 'agent_orchestration_model',
 };
+const AGENT_ROLE_FALLBACK_KEYS: Record<AgentRole, string> = {
+  implementation: 'agent_default_fallback_model',
+  review: 'agent_review_fallback_model',
+  orchestration: 'agent_orchestration_fallback_model',
+};
 const agentDefaultSchema = z.object({
   role: z.enum(AGENT_ROLES).optional(),
   model: z.string().min(1).max(80),
+  fallback: z.boolean().optional(),
 }).strict();
 const githubSchema = z.object({ confirm: z.literal(true) }).strict();
 
@@ -283,6 +289,12 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
       if (stored) return stored;
     } catch { /* fall through to env default */ }
     return fallback;
+  }
+
+  async function fallbackAgentModel(role: AgentRole): Promise<string> {
+    const rows = (await db.query<{ value: string }>('SELECT value FROM br.admin_settings WHERE key=$1', [AGENT_ROLE_FALLBACK_KEYS[role]])).rows;
+    const stored = rows[0]?.value ? formatAgentModelRef(rows[0].value) : null;
+    return stored?.startsWith('opencode-go/') ? stored : 'opencode-go/deepseek-v4.1-flash';
   }
 
   async function loadFeedback(id: string): Promise<FeedbackRow | null> {
@@ -968,6 +980,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
       opencodeGoModels: config.opencodeGoModels,
       codexModels: config.codexModels,
       defaults,
+      fallbacks: { implementation: await fallbackAgentModel('implementation'), review: await fallbackAgentModel('review'), orchestration: await fallbackAgentModel('orchestration') },
       defaultModel: defaults.implementation,
       triage: {
         enabled: config.triageEnabled,
@@ -989,14 +1002,16 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
     const qualified = formatAgentModelRef(parsed.data.model);
     if (!qualified) return reply.code(400).send(err('bad_request'));
     const role: AgentRole = parsed.data.role ?? 'implementation';
-    const key = AGENT_ROLE_SETTING_KEYS[role];
+    const fallback = parsed.data.fallback === true;
+    if (fallback && !qualified.startsWith('opencode-go/')) return reply.code(400).send(err('bad_request'));
+    const key = fallback ? AGENT_ROLE_FALLBACK_KEYS[role] : AGENT_ROLE_SETTING_KEYS[role];
     await db.query(
       `INSERT INTO br.admin_settings(key, value, updated_at) VALUES ($1, $2, now())
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
       [key, qualified],
     );
-    await auditAdmin(admin, req, 'agent.default_model.set', 'setting', key, { role, model: qualified });
-    return reply.send({ defaultModel: qualified, defaults: { [role]: qualified } });
+    await auditAdmin(admin, req, fallback ? 'agent.fallback_model.set' : 'agent.default_model.set', 'setting', key, { role, model: qualified });
+    return reply.send(fallback ? { defaultModel: qualified, fallbacks: { [role]: qualified } } : { defaultModel: qualified, defaults: { [role]: qualified } });
   });
 
   app.patch('/api/v1/admin/feedback/:id', async (req, reply) => {
@@ -1091,6 +1106,11 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
     const existing = await loadFeedback(id);
     if (!existing) return reply.code(404).send(err('not_found'));
     if (!existing.github_issue_number) return reply.code(409).send(err('no_github_issue'));
+    try {
+      const token = await resolveGithubAuthToken(config);
+      if (!token) return reply.code(503).send(err('github_unavailable'));
+      await queueGithubIssue(config, token, existing.github_issue_number);
+    } catch { return reply.code(502).send(err('github_failed')); }
     await db.query(
       "UPDATE br.product_feedback SET agent_authorized=true, agent_job_queued_at=now(), updated_at=now() WHERE id=$1",
       [id],

@@ -10,7 +10,7 @@ import type { AppConfig } from './config.js';
 let cachedAppToken: { token: string; expiresAtMs: number } | null = null;
 
 export async function mintGithubAppToken(config: AppConfig): Promise<string | null> {
-  if (!(config.githubAppId && config.githubAppInstallationId && config.githubAppPrivateKeyPath)) return null;
+  if (!(config.githubAppId && config.githubAppInstallationId && config.githubAppPrivateKeyPath && config.githubRepo)) return null;
   const nowSec = Math.floor(Date.now() / 1000);
   if (cachedAppToken && cachedAppToken.expiresAtMs > (nowSec + 60) * 1000) return cachedAppToken.token;
   const pem = readFileSync(config.githubAppPrivateKeyPath, 'utf8');
@@ -30,6 +30,7 @@ export async function mintGithubAppToken(config: AppConfig): Promise<string | nu
     },
     body: JSON.stringify({
       permissions: { issues: 'write', pull_requests: 'write', contents: 'read', checks: 'read', statuses: 'read', metadata: 'read' },
+      repositories: [config.githubRepo.split('/')[1]],
     }),
     signal: AbortSignal.timeout(10_000),
   });
@@ -77,4 +78,14 @@ export async function createGithubIssue(
   const issue = (await res.json()) as { html_url?: string; number?: number };
   if (!issue.html_url || !issue.number) throw new Error('github_failed');
   return { number: issue.number, url: issue.html_url };
+}
+
+export async function queueGithubIssue(config: AppConfig, authToken: string, issueNumber: number): Promise<void> {
+  const res = await fetch(`https://api.github.com/repos/${config.githubRepo}/issues/${issueNumber}/labels`, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+    headers: { authorization: `Bearer ${authToken}`, accept: 'application/vnd.github+json',
+      'content-type': 'application/json', 'user-agent': 'BharathReports-ControlCentre' },
+    body: JSON.stringify({ labels: ['kattappa:queued', 'kattappa:authorized'] }),
+  });
+  if (!res.ok) throw new Error('github_failed');
 }

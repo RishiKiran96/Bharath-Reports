@@ -417,6 +417,12 @@ export class ApiClient {
     });
   }
 
+  adminSetFallbackAgentModel(model: string, role: AgentRole, signal?: AbortSignal) {
+    return this.request<{ defaultModel: string }>("/admin/agent-models/default", {
+      method: "PUT", json: { model, role, fallback: true }, signal,
+    });
+  }
+
   adminCreateGithubIssue(id: string, signal?: AbortSignal) {
     return this.request<{ item: AdminFeedbackItem; issueUrl: string }>(
       `/admin/feedback/${encodeURIComponent(id)}/github`,
@@ -806,6 +812,7 @@ export type AdminAgentModels = {
   opencodeGoModels: string[];
   codexModels: string[];
   defaults: Record<AgentRole, string>;
+  fallbacks?: Record<AgentRole, string>;
   defaultModel: string;
   triage?: {
     enabled: boolean;
