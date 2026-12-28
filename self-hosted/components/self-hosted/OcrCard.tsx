@@ -648,7 +648,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                         const sanity = r.testId && r.value.trim() && isSanityWarning(r.testId, r.value, r.unit);
                         return (
                           <tr key={`${r.testId}-${i}`}>
-                            <th scope="row">
+                            <th scope="row" data-label={t("ocr.draft.head.test")}>
                               <TestSelect
                                 value={r.testId}
                                 seedQuery={r.testName}
@@ -658,7 +658,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                               />
                               {sanity && <p className="result-row__hint" role="status">{t("error.sanity", { test: r.testName })}</p>}
                             </th>
-                            <td>
+                            <td data-label={t("ocr.draft.head.value")}>
                               <input
                                 className="cell-input"
                                 aria-label={t("form.valueAria", { test: r.testName || "this test" })}
@@ -667,7 +667,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                                 onChange={(e) => updateDraftResult(d.id, i, { value: e.target.value })}
                               />
                             </td>
-                            <td>
+                            <td data-label={t("ocr.draft.head.unit")}>
                               <input
                                 className="cell-input"
                                 aria-label={t("form.unitAria", { test: r.testName || "this test" })}
@@ -676,7 +676,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                                 onChange={(e) => updateDraftResult(d.id, i, { unit: e.target.value })}
                               />
                             </td>
-                            <td>
+                            <td data-label={t("ocr.draft.head.range")}>
                               <input
                                 className="cell-input"
                                 aria-label={t("form.rangeAria", { test: r.testName || "this test" })}
@@ -685,7 +685,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                                 onChange={(e) => updateDraftResult(d.id, i, { referenceRange: e.target.value })}
                               />
                             </td>
-                            <td>
+                            <td className="draft-results__remove-cell">
                               <button
                                 type="button"
                                 className="draft-results__remove"

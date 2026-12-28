@@ -281,6 +281,47 @@ test("OCR drafts auto-confirm exact catalog names only, never fuzzy matches", ()
   assert.ok(ocr.includes("r.referenceRange"), "OcrCard must preserve the lab reference range");
 });
 
+test("OCR draft review stacks on mobile without widening the page (source regression)", () => {
+  const css = readFileSync(join("app", "globals.css"), "utf8");
+  const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
+
+  // Desktop keeps the wide review table; only the narrow layout drops it.
+  assert.match(css, /\.draft-results \{ width: 100%; min-width: 480px;/);
+  const mobileStart = css.indexOf("@media (max-width: 640px) {");
+  assert.ok(mobileStart > css.indexOf(".draft-results {"), "mobile draft block must follow the desktop table rule");
+  const mobile = css.slice(mobileStart);
+
+  // Grids/cells must be able to shrink below their content instead of
+  // pushing the page wider than a phone viewport.
+  assert.match(css, /\.ocr-drafts \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(css, /\.draft-card \{ min-width: 0;/);
+  assert.match(css, /\.draft-grid \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(css, /\.draft-grid > \* \{ min-width: 0; \}/);
+  assert.match(css, /\.cell-input \{[^}]*min-width: 0;/);
+
+  // Mobile: each extracted test row becomes a full-width stacked card
+  // with a visible per-cell label, and the remove control stays in-row.
+  assert.match(mobile, /\.draft-results, \.draft-results tbody \{ display: block; min-width: 0; \}/);
+  assert.match(mobile, /\.draft-results-wrap \{ overflow-x: visible; \}/);
+  assert.match(mobile, /\.draft-results tbody tr \{ display: block;/);
+  assert.match(mobile, /\.draft-results tbody th\[scope="row"\], \.draft-results tbody td \{ display: block; width: 100%;/);
+  assert.match(mobile, /content: attr\(data-label\)/);
+  assert.match(mobile, /\.draft-results__remove-cell/);
+  assert.ok(css.indexOf(".draft-results__remove-cell") > mobileStart, "remove-cell positioning must be mobile-only");
+
+  // Labels reuse the existing column-heading copy per cell.
+  for (const head of ["test", "value", "unit", "range"]) {
+    assert.ok(ocr.includes(`t("ocr.draft.head.${head}")`), `draft cell label for ${head} must reuse its heading`);
+    assert.ok(ocr.includes(`data-label={t("ocr.draft.head.${head}")}`), `draft ${head} cell must carry data-label`);
+  }
+  assert.ok(ocr.includes('className="draft-results__remove-cell"'), "remove cell must carry the mobile positioning hook");
+
+  // Presentation-only change: editing and save wiring stays untouched.
+  assert.match(ocr, /onChange=\{\(t2\) => onPickTest\(d\.id, i, t2\)\}/);
+  assert.match(ocr, /onChange=\{\(e\) => updateDraftResult\(d\.id, i, \{ value: e\.target\.value \}\)\}/);
+  assert.match(ocr, /onClick=\{\(\) => void saveDraft\(d\.id\)\}/);
+});
+
 test("consent version recorded as pilot-v1 with affirmative checkbox", () => {
   const page = readFileSync(join("app", "records", "records-view.tsx"), "utf8");
   assert.match(page, /version:\s*"pilot-v1"/);
