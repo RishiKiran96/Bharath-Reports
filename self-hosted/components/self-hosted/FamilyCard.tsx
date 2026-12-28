@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, ApiClientError, type FamilyMember } from "@/lib/api/client";
-import { formatDate } from "./format";
+import { dateIso, formatDate } from "./format";
 import { t } from "@/lib/i18n/strings";
 import { planText } from "@/lib/i18n/plans";
 import { familyT } from "@/lib/i18n/family";
@@ -86,6 +86,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
   const [linkError, setLinkError] = useState("");
   const [linkOk, setLinkOk] = useState(false);
 
+  const [phoneEnabled, setPhoneEnabled] = useState(false);
   const [newFlow, setNewFlow] = useState<NewFlow>("idle");
   const [newPhone, setNewPhone] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -103,23 +104,30 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
   const loadAll = useCallback(async () => {
     setListBusy(true);
     setListError("");
-    try {
-      const signal = controller.current?.signal;
-      const [fam, managed] = await Promise.all([
-        client.listFamily(signal),
-        client.listPeople(signal),
-      ]);
-      if (signal?.aborted) return;
-      setMembers(fam.members);
-      setLimit(fam.limit);
-      setPeople(managed.people.filter(p=>p.relationship!=="self"));
-    } catch (e) {
-      if (controller.current?.signal.aborted) return;
-      if (e instanceof ApiClientError && e.status === 401) { onSessionExpired(); return; }
-      setListError(e instanceof ApiClientError && e.status === 401 ? t("error.sessionExpired.generic") : t("family.error.generic"));
-    } finally {
-      setListBusy(false);
-    }
+    // Capture this load's signal: checking the mutable ref in catch lets a
+    // superseded (aborted) load's rejection land after a remount succeeded.
+    const signal = controller.current?.signal;
+    // Independent loads: one failing endpoint must not discard the other's
+    // data (or leave a stale/wrong limit applied).
+    const [famRes, peopleRes] = await Promise.allSettled([
+      client.listFamily(signal),
+      client.listPeople(signal),
+    ]);
+    if (signal?.aborted) return;
+    let failed = false;
+    if (famRes.status === "fulfilled") {
+      setMembers(famRes.value.members);
+      setLimit(famRes.value.limit);
+    } else failed = true;
+    if (peopleRes.status === "fulfilled") {
+      setPeople(peopleRes.value.people.filter(p=>p.relationship!=="self"));
+    } else failed = true;
+    const sessionGone = [famRes, peopleRes].some(
+      (r) => r.status === "rejected" && r.reason instanceof ApiClientError && r.reason.status === 401,
+    );
+    if (sessionGone) { onSessionExpired(); return; }
+    if (failed && !signal?.aborted) setListError(t("family.error.generic"));
+    if (!signal?.aborted) setListBusy(false);
   }, [client, onSessionExpired]);
 
   useEffect(() => {
@@ -128,6 +136,12 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
     void (async()=>{await loadAll();})();
     return () => ac.abort();
   }, [loadAll]);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    void client.authOptions(ac.signal).then(options => { if (!ac.signal.aborted) setPhoneEnabled(options.phone); }).catch(() => {});
+    return () => ac.abort();
+  }, [client]);
 
   useEffect(() => {
     if (removing) removalConfirmedRef.current?.focus();
@@ -159,41 +173,51 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
       setPError(familyT("family.form.error"));
       return;
     }
+    // Normalize + validate the optional phone exactly like the server schema
+    // (^\+91[6-9]\d{9}$) so bad numbers fail inline, not with a generic error.
+    let phone10 = digitsOf(pPhone);
+    if (phone10.length === 12 && phone10.startsWith("91")) phone10 = phone10.slice(2);
+    if (phone10.length === 11 && phone10.startsWith("0")) phone10 = phone10.slice(1);
+    if (phone10 && !/^[6-9]\d{9}$/.test(phone10)) { setPError(familyT("family.form.phoneInvalid")); return; }
+    if (pDob && (pDob > dateIso(0) || !/^\d{4}-\d{2}-\d{2}$/.test(pDob))) { setPError(familyT("family.form.dobInvalid")); return; }
     setPBusy(true);
+    const signal = controller.current?.signal;
     try {
-      const signal = controller.current?.signal;
-      const phoneDigits = digitsOf(pPhone);
       await createPerson.call(client, {
         displayName: pName.trim(),
         ...(pDob ? { dateOfBirth: pDob } : {}),
         relationship: pRel,
-        ...(phoneDigits ? { phone: `+${phoneDigits.length===10?"91":""}${phoneDigits}` } : {}),
+        ...(phone10 ? { phone: `+91${phone10}` } : {}),
         consent: { accepted: true, version: "pilot-v1" },
       }, signal);
       if (signal?.aborted) return;
       setPOk(true);
       resetAddForm();
       setAddOpen(false);
-      await loadAll();
-      await onPeopleChanged?.();
     } catch (err) {
-      if (controller.current?.signal.aborted) return;
+      if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
       if (err instanceof ApiClientError && err.status === 401) { onSessionExpired(); return; }
       if (err instanceof ApiClientError && err.status === 429) setPError(planText("familyLimit", { limit }));
       else setPError(familyT("family.form.error"));
-    } finally {
       setPBusy(false);
+      return;
     }
+    // Reloads after a successful create: a refresh failure must surface as a
+    // list error (with retry), never swallow behind the closed form.
+    await loadAll();
+    try { await onPeopleChanged?.(); } catch { if (!signal?.aborted) setListError(t("family.error.generic")); }
+    setPBusy(false);
   }
 
   async function addExisting() {
     setLinkError("");
     setLinkOk(false);
-    const trimmed = code.trim();
+    const trimmed = code.trim().toUpperCase();
     if (!trimmed) return;
+    if (!/^[0-9A-Z]{8}$/.test(trimmed)) { setLinkError(t("family.error.unknownCode")); return; }
     setLinkBusy(true);
+    const signal = controller.current?.signal;
     try {
-      const signal = controller.current?.signal;
       await client.linkByCode(trimmed, signal);
       if (signal?.aborted) return;
       setCode("");
@@ -201,7 +225,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
       setLinkOk(true);
       await loadAll();
     } catch (e) {
-      if (controller.current?.signal.aborted) return;
+      if (signal?.aborted || (e instanceof DOMException && e.name === "AbortError")) return;
       if (e instanceof ApiClientError) {
         if (e.status === 401) { onSessionExpired(); return; }
         if (e.status === 404) setLinkError(t("family.error.unknownCode"));
@@ -218,16 +242,20 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
 
   async function sendNewMemberCode() {
     setLinkError("");
+    let phone10 = digitsOf(newPhone);
+    if (phone10.length === 12 && phone10.startsWith("91")) phone10 = phone10.slice(2);
+    if (phone10.length === 11 && phone10.startsWith("0")) phone10 = phone10.slice(1);
+    if (!/^[6-9]\d{9}$/.test(phone10)) { setLinkError(familyT("family.form.phoneInvalid")); return; }
     setNewBusy(true);
+    const signal = controller.current?.signal;
     try {
-      const signal = controller.current?.signal;
-      const res = await client.linkByPhone(`+91${digitsOf(newPhone)}`, signal);
+      const res = await client.linkByPhone(`+91${phone10}`, signal);
       if (signal?.aborted) return;
       setChallengeId(res.challengeId);
       setNewFlow("verify");
       setNewCode("");
     } catch (e) {
-      if (controller.current?.signal.aborted) return;
+      if (signal?.aborted || (e instanceof DOMException && e.name === "AbortError")) return;
       if (e instanceof ApiClientError && e.status === 401) { onSessionExpired(); return; }
       setLinkError(t("family.error.sendCode"));
     } finally {
@@ -239,8 +267,8 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
     setLinkError("");
     if (!challengeId) return;
     setNewBusy(true);
+    const signal = controller.current?.signal;
     try {
-      const signal = controller.current?.signal;
       await client.verifyFamilyLink(challengeId, newCode.trim(), newName.trim(), signal);
       if (signal?.aborted) return;
       setLinkOk(true);
@@ -248,9 +276,18 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
       setAddMode("none");
       await loadAll();
     } catch (e) {
-      if (controller.current?.signal.aborted) return;
-      if (e instanceof ApiClientError && e.status === 401) { onSessionExpired(); return; }
-      setLinkError(t("family.error.verify"));
+      if (signal?.aborted || (e instanceof DOMException && e.name === "AbortError")) return;
+      if (e instanceof ApiClientError) {
+        // Only a genuine session expiry (code 'unauthorized') ends the
+        // session; a wrong/expired code is 'otp_invalid' and stays inline.
+        if (e.status === 401 && e.code === "unauthorized") { onSessionExpired(); return; }
+        if (e.status === 401) setLinkError(t("family.error.verify"));
+        else if (e.status === 409) setLinkError(t("family.error.duplicate"));
+        else if (e.status === 429 && e.code === "family_limit") setLinkError(planText("familyLimit", { limit }));
+        else setLinkError(t("family.error.generic"));
+      } else {
+        setLinkError(t("family.error.generic"));
+      }
     } finally {
       setNewBusy(false);
     }
@@ -268,14 +305,16 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
   async function confirmRemove() {
     if (!removing) return;
     setRemoveBusy(true);
+    setLinkOk(false);
+    setPOk(false);
+    const signal = controller.current?.signal;
     try {
-      const signal = controller.current?.signal;
       await client.unlinkFamily(removing.userId, signal);
       if (signal?.aborted) return;
       setRemoving(null);
       await loadAll();
     } catch (e) {
-      if (controller.current?.signal.aborted) return;
+      if (signal?.aborted || (e instanceof DOMException && e.name === "AbortError")) return;
       if (e instanceof ApiClientError && e.status === 401) { onSessionExpired(); return; }
       setListError(t("family.error.remove"));
     } finally {
@@ -322,7 +361,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
           <p className="app-status">{t("records.loading")}</p>
         ) : (
           <>
-            {listError && <p className="field__hint field__hint--error" role="alert">{listError}</p>}
+            {listError && <><p className="field__hint field__hint--error" role="alert">{listError}</p><button type="button" className="button" disabled={listBusy} onClick={() => void loadAll()}>{t("records.error.tryAgain")}</button></>}
             {pOk && <p className="field__hint" role="status">{familyT("family.form.saved")}</p>}
             {linkOk && <p className="field__hint" role="status">{t("family.linked.status")}</p>}
             {people.length === 0 && !listError && <p className="family-members__empty">{familyT("family.managed.empty")}</p>}
@@ -384,7 +423,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
                 id="family-p-dob"
                 type="date"
                 value={pDob}
-                max={new Date().toISOString().slice(0, 10)}
+                max={dateIso(0)}
                 onChange={(e) => setPDob(e.target.value)}
               />
             </div>
@@ -466,7 +505,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
               </li>
             ))}
           </ul>
-          <p className="family-limit-note">{planText("familyUsage", { used: members.length, limit })}</p>
+          <p className="family-limit-note">{planText("familyUsage", { used: usedTotal, limit })}</p>
           <p className="family-limit-note">{planText("access")}</p>
         </div>
 
@@ -480,7 +519,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
           >
             {t("family.addExisting")}
           </button>
-          <button
+          {phoneEnabled && <button
             type="button"
             className={`button family-tab${addMode === "new" ? " is-active" : ""}`}
             onClick={() => { setAddMode(addMode === "new" ? "none" : "new"); setLinkError(""); setLinkOk(false); if (addMode !== "new") startNewMember(); }}
@@ -488,7 +527,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
             disabled={listBusy || usedTotal >= limit}
           >
             {t("family.addNew")}
-          </button>
+          </button>}
         </div>
 
         {addMode === "existing" && (
@@ -504,7 +543,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
           </form>
         )}
 
-        {addMode === "new" && newFlow === "phone" && (
+        {phoneEnabled && addMode === "new" && newFlow === "phone" && (
           <form className="family-form" onSubmit={(e) => { e.preventDefault(); void sendNewMemberCode(); }} noValidate>
             <label className="auth-card__label" htmlFor="family-phone">{t("family.phoneLabel")}</label>
             <div className="field">
@@ -523,7 +562,7 @@ export function FamilyCard({ client, memberCode, onSessionExpired, onPeopleChang
           </form>
         )}
 
-        {addMode === "new" && newFlow === "verify" && (
+        {phoneEnabled && addMode === "new" && newFlow === "verify" && (
           <form className="family-form" onSubmit={(e) => { e.preventDefault(); void verifyNewMember(); }} noValidate>
             <label className="auth-card__label" htmlFor="family-otp">{t("family.otpLabel")}</label>
             <div className="field">

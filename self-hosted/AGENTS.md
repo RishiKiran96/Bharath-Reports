@@ -3,10 +3,11 @@
 Read `docs/self-hosting/PLAN.md`, `docs/self-hosting/API-CONTRACT.md` and `docs/self-hosting/WAVE-8.md` first. WAVE-8 is the latest founder-authorized scope and explains this writable continuation. Astra leads architecture/review; execution workers use OpenCode Go DeepSeek V4 Flash, GLM 5.3 Flash, Muse Spark 1.3 Contributor. Keep bounded briefs and visible `.agent-runs` status/reports; no recursive delegation or automatic deployment.
 
 ## Binding direction
-- Branch `feat/self-hosted-vps` starts from `7699a0a`. Reference `C:/Users/risky/Documents/Project Blue Arrow` is DIRTY and read-only: never reset, overwrite, stage, or clean it.
-- Single `bharathreports` VPS: Nginx -> Next.js web + dedicated Fastify API -> private PostgreSQL. No Vercel, hosted Supabase, self-hosted Supabase, or active Cloudflare/Vinext runtime.
+- GitHub `main` is the canonical source for production application code. Kattappa clones it for issue resolution and deploys only the approved merged revision. All application changes must flow through the repository.
+- Production uses Docker Compose with Next.js web and a dedicated Fastify API, backed by private PostgreSQL. The public entry is a Cloudflare Tunnel. Older VPS/systemd operations documents are historical.
 - Synthetic data ONLY. Implementation completion is not pilot approval. SMS/provider integration, dependent consent/access, deletion, recovery, off-host backup/restore and legal/operational gates must pass before real data.
-- All object authorization in API; no browser DB clients, local/session storage of records/tokens, service worker, analytics or PHI logs. Cookie sessions + strict Origin CSRF checks + durable OTP limits, never production synthetic bypass.
+- All object authorization in API; no browser DB clients, local/session storage of records/tokens, service worker, third-party browser tracking, or PHI logs. Cookie sessions + strict Origin CSRF checks + durable OTP limits, never production synthetic bypass.
+- Control Centre uses separate admin accounts with password and TOTP MFA, secure cookies, server-side authorization, CSRF checks, rate limits and audit logs. Allowlisted operational telemetry and server-side self-hosted Umami pageviews are permitted. Medical content, patient identifiers and feedback text must never enter telemetry.
 
 ## Safety / ownership
 - No worker SSH/server operations. Lead uses registered SSH alias and read-only gate first; host-key mismatch stops work. SSH was unreachable on 2026-09-06; all proposed ports/capacity are unverified.

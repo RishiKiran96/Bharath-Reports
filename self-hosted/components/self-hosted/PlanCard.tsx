@@ -30,6 +30,7 @@ export function PlanCard({ client, onSessionExpired }: { client: ApiClient; onSe
           <div className="plan-status">
             <div><span className="plan-eyebrow">{p("current")}</span><h2>{p(plan.plan === "plus" ? "plus" : "free")}</h2>
               {plan.status === "expired" && <p>{p("ended")}</p>}
+              {plan.status === "canceling" && <p>{p("canceling")}</p>}
               {plan.plan === "plus" && plan.periodEnd && <p>{p("until")} {formatDate(plan.periodEnd.slice(0, 10))}</p>}
             </div>
             <div className="plan-usage"><label htmlFor="ocr-usage">{p("usage")}</label>

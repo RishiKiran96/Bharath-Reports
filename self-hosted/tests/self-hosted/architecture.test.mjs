@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, extname, basename } from "node:path";
 
 // Whole active lib tree (not only lib/api) plus the Next config file itself.
-const ROOTS = ["app", join("components", "self-hosted"), "lib", "next.config.ts"];
+const ROOTS = ["app", join("components", "self-hosted"), "lib", "next.config.ts", "proxy.ts"];
 const SKIP_DIRS = new Set(["node_modules", ".next"]);
 const EXT_OK = new Set([".ts", ".tsx", ".css"]);
 
@@ -212,7 +212,13 @@ test("no external origins in fetch/connect (same-origin API client only)", () =>
   const banned = /https?:\/\/(?!127\.0\.0\.1|localhost)[^\s"'`)]+/i;
   for (const { file, text } of readAll()) {
     if (file.endsWith("next.config.ts")) continue; // loopback rewrite target lives here, validated by its own guard
-    assert.ok(!banned.test(text), `${file} references an external URL`);
+    // Allow the public homepage's two user-initiated source/license links only.
+    // The literal anchor and noreferrer attribute distinguish these from API calls,
+    // third-party resources and automatic network requests.
+    const networkSource = file === join("app", "page.tsx")
+      ? text.replace(/<a href="https:\/\/github\.com\/RishiKiran96\/Bharath-Reports(?:\/blob\/main\/LICENSE)?" rel="noreferrer">/g, "<a>")
+      : text;
+    assert.ok(!banned.test(networkSource), `${file} references an external URL`);
   }
 });
 
@@ -307,8 +313,7 @@ test("logout resets epoch/aborts/clears state before the network call and then r
   );
   // …and state is cleared before the best-effort redirect still runs.
   assert.ok(idxReset !== -1 && idxRoute > idxReset, "state must be cleared before redirect");
-  // Logout runs on its OWN controller's signal (declared inside logout).
-  const idxAc = body.indexOf("new AbortController()");
-  assert.ok(idxAc !== -1 && idxAc < idxNetwork, "logout must create a dedicated controller");
-  assert.match(body, /await client\.logout\(\s*ac\.signal\s*\)/);
+  // Logout runs on its OWN timeout signal (declared inside logout) so a hung
+  // POST cannot strand the user on the wiped screen forever.
+  assert.match(body, /await client\.logout\(\s*AbortSignal\.timeout\(/);
 });

@@ -13,11 +13,11 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 4101",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint app components/self-hosted lib tests/self-hosted",
+    "lint": "eslint app components/self-hosted lib tests/self-hosted proxy.ts",
     "test": "node --test \"tests/self-hosted/*.test.*\""
   },
   "dependencies": {
-    "next": "16.3.4",
+    "next": "16.5.3",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

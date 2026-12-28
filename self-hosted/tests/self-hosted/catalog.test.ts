@@ -60,6 +60,18 @@ test("closestCatalog returns the top match for OCR-ish free text", () => {
   assert.equal(closestCatalog("T3")?.id, "total_t3");
 });
 
+test("device readings have confirmation choices without invented glucose units or ranges", () => {
+  assert.equal(closestCatalog("Pre-meal Blood Sugar")?.id, "premeal_glucose");
+  assert.equal(closestCatalog("Blood Glucose")?.id, "glucose_unspecified");
+  assert.equal(closestCatalog("Blood pressure")?.id, "bp_combined");
+  assert.equal(closestCatalog("SYS")?.id, "bp_systolic");
+  assert.equal(closestCatalog("DIA")?.id, "bp_diastolic");
+  assert.equal(closestCatalog("PUL")?.id, "pulse_rate");
+  assert.equal(byId("glucose_unspecified")?.unit, "");
+  assert.equal(byId("glucose_unspecified")?.referenceRange, "");
+  assert.equal(byId("premeal_glucose")?.referenceRange, "");
+});
+
 test("CONDITION_SYNONYMS expands plain-language conditions", () => {
   assert.deepEqual(conditionSynonymsFor("diabetes"), ["glucose", "fasting blood sugar", "hba1c", "glycated hemoglobin"]);
   assert.ok(conditionSynonymsFor("vitamin d").includes("vitamin d"));

@@ -99,17 +99,28 @@ export async function shareReportCard(report: Report, personName: string): Promi
   ctx.moveTo(40, y);
   ctx.lineTo(W - 40, y);
   ctx.stroke();
+  // Shrink-to-fit text by measured width (ellipsis) so long names/values
+  // never run under the next column or off the canvas.
+  const fitText = (text: string, maxWidth: number): string => {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let lo = 1, hi = text.length, cut = 1;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (ctx.measureText(text.slice(0, mid) + "…").width <= maxWidth) { cut = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return text.slice(0, cut) + "…";
+  };
   for (const res of rows) {
     y += rowH;
     ctx.fillStyle = INK;
     ctx.font = "400 21px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(res.testName.slice(0, 28), 40, y - 18);
+    ctx.fillText(fitText(res.testName, W - 180), 40, y - 18);
     ctx.font = "700 27px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(`${res.value}${res.unit ? ` ${res.unit}` : ""}`, 40, y + 14);
+    ctx.fillText(fitText(`${res.value}${res.unit ? ` ${res.unit}` : ""}`, 245), 40, y + 14);
     ctx.fillStyle = MUTED;
     ctx.font = "400 17px 'Segoe UI', system-ui, sans-serif";
     const range = res.referenceRange ? reportT("ref") + ": " + res.referenceRange : "";
-    ctx.fillText(range.slice(0, 40), 300, y + 14);
+    ctx.fillText(fitText(range, W - 340), 300, y + 14);
     const flag = rowFlag(res);
     if (flag && flag !== "normal") {
       const label = flag === "high" ? reportT("high") : reportT("low");
@@ -144,15 +155,20 @@ export async function shareReportCard(report: Report, personName: string): Promi
     try {
       await navigator.share({ files: [file], title: report.title });
       return true;
-    } catch {
-      /* user cancelled or share failed → fall through to download */
+    } catch (e) {
+      // User dismissed the share sheet: that is completion, not a failure —
+      // do not also force a download on them.
+      if (e instanceof DOMException && e.name === "AbortError") return true;
+      /* other share failures → fall through to download */
     }
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = file.name;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;
 }

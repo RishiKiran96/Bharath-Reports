@@ -54,7 +54,7 @@ export default function TestHistoryPanel({
               name: history.name,
               points: [...numeric]
                 .reverse()
-                .map((e) => ({ date: e.date, time: null, value: e.valueNum as number })),
+                .map((e) => ({ date: e.date, time: e.time, value: e.valueNum as number })),
             },
           ]}
         />
@@ -81,7 +81,7 @@ export default function TestHistoryPanel({
               </td>
               <td className="test-history__range">{e.rangeText ?? "—"}</td>
               <td>
-                <button type="button" className="test-history__open" onClick={() => onOpenReport(e.reportId)}>
+                <button type="button" className="test-history__open" aria-label={`${reportT("showReport")}: ${e.valueText}${e.unit ? ` ${e.unit}` : ""}, ${formatDate(e.date)}`} onClick={() => onOpenReport(e.reportId)}>
                   {reportT("showReport")}
                 </button>
               </td>

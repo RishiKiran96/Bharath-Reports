@@ -12,7 +12,7 @@ const en = {
   storage: "Only confirmed text records are saved. Original photos and PDFs are not stored by this app.",
   keep: "Your saved records and exports remain available if Plus ends.",
   access: "Linking family members does not give access to their health records.",
-  until: "Plus access until", ended: "Your Plus period has ended. Free allowances now apply.",
+  until: "Plus access until", ended: "Your Plus period has ended. Free allowances now apply.", canceling: "Plus will not renew. Access continues until the date above.",
   familyUsage: "{used} of {limit} family links used", familyLimit: "Your current family limit is {limit}.",
 } as const;
 type Key = keyof typeof en;
@@ -28,7 +28,7 @@ const te: Record<Key, string> = {
   storage: "మీరు నిర్ధారించిన వచన రికార్డులు మాత్రమే భద్రపరుస్తాం. అసలు ఫోటోలు, PDFలను ఈ యాప్ నిల్వ చేయదు.",
   keep: "Plus ముగిసినా మీ రికార్డులు, ఎగుమతులు అందుబాటులో ఉంటాయి.",
   access: "కుటుంబ సభ్యులను అనుసంధానించడం వల్ల వారి ఆరోగ్య రికార్డుల ప్రాప్తి లభించదు.",
-  until: "ఈ తేదీ వరకు Plus అందుబాటులో ఉంటుంది", ended: "మీ Plus గడువు ముగిసింది. ఇప్పుడు ఉచిత పరిమితులు వర్తిస్తాయి.",
+  until: "ఈ తేదీ వరకు Plus అందుబాటులో ఉంటుంది", ended: "మీ Plus గడువు ముగిసింది. ఇప్పుడు ఉచిత పరిమితులు వర్తిస్తాయి.", canceling: "Plus పునరుద్ధరించబడదు. పై తేదీ వరకు అందుబాటులో ఉంటుంది.",
   familyUsage: "{limit} కుటుంబ లింకుల్లో {used} ఉపయోగించారు", familyLimit: "మీ ప్రస్తుత కుటుంబ పరిమితి {limit}.",
 };
 const kn: Record<Key, string> = {
@@ -43,7 +43,7 @@ const kn: Record<Key, string> = {
   storage: "ನೀವು ದೃಢೀಕರಿಸಿದ ಪಠ್ಯ ದಾಖಲೆಗಳನ್ನು ಮಾತ್ರ ಉಳಿಸುತ್ತೇವೆ. ಮೂಲ ಫೋಟೋಗಳು ಮತ್ತು PDFಗಳನ್ನು ಈ ಆ್ಯಪ್ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.",
   keep: "Plus ಮುಗಿದರೂ ನಿಮ್ಮ ದಾಖಲೆಗಳು ಮತ್ತು ರಫ್ತು ಲಭ್ಯವಿರುತ್ತವೆ.",
   access: "ಕುಟುಂಬ ಸದಸ್ಯರನ್ನು ಲಿಂಕ್ ಮಾಡುವುದರಿಂದ ಅವರ ಆರೋಗ್ಯ ದಾಖಲೆಗಳಿಗೆ ಪ್ರವೇಶ ಸಿಗುವುದಿಲ್ಲ.",
-  until: "ಈ ದಿನಾಂಕದವರೆಗೆ Plus ಲಭ್ಯ", ended: "ನಿಮ್ಮ Plus ಅವಧಿ ಮುಗಿದಿದೆ. ಈಗ ಉಚಿತ ಮಿತಿಗಳು ಅನ್ವಯಿಸುತ್ತವೆ.",
+  until: "ಈ ದಿನಾಂಕದವರೆಗೆ Plus ಲಭ್ಯ", ended: "ನಿಮ್ಮ Plus ಅವಧಿ ಮುಗಿದಿದೆ. ಈಗ ಉಚಿತ ಮಿತಿಗಳು ಅನ್ವಯಿಸುತ್ತವೆ.", canceling: "Plus ನವೀಕರಿಸುವುದಿಲ್ಲ. ಮೇಲಿನ ದಿನಾಂಕದವರೆಗೆ ಪ್ರವೇಶ ಮುಂದುವರಿಯುತ್ತದೆ.",
   familyUsage: "{limit} ಕುಟುಂಬ ಲಿಂಕ್‌ಗಳಲ್ಲಿ {used} ಬಳಸಲಾಗಿದೆ", familyLimit: "ನಿಮ್ಮ ಪ್ರಸ್ತುತ ಕುಟುಂಬ ಮಿತಿ {limit}.",
 };
 export function planText(key: Key, vars: Record<string, string | number> = {}) {

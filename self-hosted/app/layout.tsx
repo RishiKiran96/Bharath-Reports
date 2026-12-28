@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Bharath Reports",
   description: "A simple, organised home for your family's health records.",
-  icons: { icon: "/bharath-reports-mark.png", shortcut: "/bharath-reports-mark.png" },
+  icons: { icon: "/namaste-fold.svg", shortcut: "/namaste-fold.svg" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

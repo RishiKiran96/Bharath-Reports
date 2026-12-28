@@ -5,6 +5,7 @@
 // disk writes, no DB rows for images or extracted values; the client saves
 // structured fields later via the existing report endpoints.
 
+import { randomUUID } from "node:crypto";
 import { Worker } from 'node:worker_threads';
 
 export const OCR_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] as const;
@@ -107,6 +108,8 @@ export interface OcrReportResult {
 export interface OcrReport {
   title: string;
   reportDate: string | null;
+  measurementTime?: string;
+  source?: 'glucometer' | 'blood-pressure-monitor';
   labName: string | null;
   results: OcrReportResult[];
 }
@@ -161,10 +164,15 @@ function parseReportDate(v: unknown): string | null {
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
   const dt = new Date(Date.UTC(y, m - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  // A misread future year must not land in the draft (server report schema
+  // rejects future dates, which would strand the draft unsaveable).
+  const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  if (s > todayIst) return null;
   return s;
 }
 
 function sanitizeReport(obj: Record<string, unknown>): OcrReport {
+  const source = obj.source === 'glucometer' || obj.source === 'blood-pressure-monitor' ? obj.source : undefined;
   const rawResults = Array.isArray(obj.results) ? obj.results : [];
   const results: OcrReportResult[] = [];
   for (const r of rawResults.slice(0, OCR_MAX_RESULTS)) {
@@ -177,13 +185,27 @@ function sanitizeReport(obj: Record<string, unknown>): OcrReport {
       testName,
       value,
       unit: clean(o.unit, OCR_MAX_UNIT),
-      referenceRange: clean(o.referenceRange, OCR_MAX_RANGE),
+      referenceRange: source ? null : clean(o.referenceRange, OCR_MAX_RANGE),
     });
   }
+  // One device display represents one reading date/time. Never accept a list
+  // of same-type measurements collapsed into one timestamp by the model.
+  if (source === 'glucometer' && results.length !== 1) throw new OcrUpstreamError('bad_model_output');
+  if (source === 'blood-pressure-monitor') {
+    const names = results.map((r) => r.testName.toLowerCase());
+    if (names.length === 0 || names.length > 3 || new Set(names).size !== names.length) throw new OcrUpstreamError('bad_model_output');
+    if (names.includes('blood pressure') && (names.includes('systolic blood pressure') || names.includes('diastolic blood pressure'))) {
+      throw new OcrUpstreamError('bad_model_output');
+    }
+  }
+  const time = typeof obj.measurementTime === 'string' ? obj.measurementTime.trim() : '';
+  const measurementTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : undefined;
   return {
     title: cleanRequired(obj.title, OCR_MAX_TITLE),
     reportDate: parseReportDate(obj.reportDate),
-    labName: clean(obj.labName, OCR_MAX_NAME),
+    ...(source ? { source } : {}),
+    ...(measurementTime ? { measurementTime } : {}),
+    labName: source ? null : clean(obj.labName, OCR_MAX_NAME),
     results,
   };
 }
@@ -221,7 +243,7 @@ export class HttpOcrGateway implements OcrGateway {
       try {
         res = await fetch(`${this.base}/chat/completions`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.apiKey}` },
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.apiKey}`, "x-opencode-session": randomUUID() },
           body: JSON.stringify({
             model: this.cfg.model,
             messages: [
@@ -231,7 +253,7 @@ export class HttpOcrGateway implements OcrGateway {
                 : {
                     role: 'user',
                     content: [
-                      { type: 'text', text: 'Extract the structured report data from this photo.' },
+                      { type: 'text', text: 'Extract the medical report or home medical device reading from this photo.' },
                       { type: 'image_url', image_url: { url: req.dataUrl } },
                     ],
                   },
@@ -259,22 +281,29 @@ export class HttpOcrGateway implements OcrGateway {
   }
 }
 
-export const OCR_SYSTEM_PROMPT = `You extract structured data from photos of medical lab/scan report pages.
+export const OCR_SYSTEM_PROMPT = `You extract structured data from photos of medical lab/scan report pages and of home medical device displays.
 
-If the image is NOT a medical report or document page (for example a selfie, meme, screenshot of an app, handwritten note, or scenery) reply with exactly:
+If the image is NOT a medical report, document page, or medical device display (for example a selfie, meme, handwritten note, or scenery) reply with exactly:
 {"kind":"reject"}
 and nothing else. Do not act as a general OCR tool for non-medical content.
 
 Otherwise reply with ONLY this minified JSON (no prose, no markdown code fences):
-{"kind":"report","title":string,"reportDate":"YYYY-MM-DD"|null,"labName":string|null,"results":[{"testName":string,"value":string,"unit":string|null,"referenceRange":string|null}]}
+{"kind":"report","source":"lab-report"|"glucometer"|"blood-pressure-monitor","title":string,"reportDate":"YYYY-MM-DD"|null,"measurementTime":"HH:mm"|null,"labName":string|null,"results":[{"testName":string,"value":string,"unit":string|null,"referenceRange":string|null}]}
 
 Rules:
 - results: maximum 30 entries; include every test value visible on the page.
 - value: print the value exactly as shown on the report; strip thousands separators only (e.g. "12,345" -> "12345"); do not convert units or recalculate.
 - unit and referenceRange: copy verbatim from the report; preserve reference ranges exactly, including operators like "<" or ">".
-- reportDate: normalize to YYYY-MM-DD. If the printed format is ambiguous between DD/MM and MM/DD, prefer explicit labels (e.g. a spelled-out month); otherwise assume DD/MM/YYYY (Indian lab convention).
-- title: a short human label for the panel (e.g. "Complete Blood Count"); must be a string.
-- labName: the lab/hospital name if present, otherwise null.
+- reportDate: normalize to YYYY-MM-DD. If the printed format is ambiguous between DD/MM and MM/DD, prefer explicit labels (e.g. a spelled-out month); otherwise assume DD/MM/YYYY (Indian).
+- measurementTime: normalize the actual measurement time to 24-hour HH:mm only if it is legible and unambiguous; otherwise null. Do not use a report printing or upload time as the measurement time.
+
+Home device photos (glucometer, blood-pressure monitor) — these ARE accepted, never reject them for being a device instead of a paper report:
+- Glucometer: source "glucometer". Extract the legible measured value, not the date, memory index or device setting. Copy the visible unit (mg/dL or mmol/L). If an explicit context marker is present, use "Fasting Blood Sugar", "Pre-meal Blood Sugar", "Postprandial Blood Sugar", or "Random Blood Sugar" as appropriate. If the context is not clear, use "Blood Glucose". Never infer it from time of day or value.
+- Blood-pressure monitor: source "blood-pressure-monitor". SYS -> testName "Systolic blood pressure", DIA -> "Diastolic blood pressure", PULSE/PR -> "Pulse rate". Extract only the numbers with readable labels; if the device displays a clearly labelled combined pressure like 120/80, use "Blood pressure", preserving the value as shown. Copy units exactly; a shared pressure unit applies to both pressure results. If the unit is not visible or readable, return null.
+- Extract one measured device reading per photo. If a memory/history screen lists several readings, only extract a clearly selected or highlighted individual reading; if none is selected, reply reject so the user can take separate photos. Never attach readings from different times to one date or combine pressure values from different measurements.
+- For devices, reportDate and measurementTime refer to the selected measurement, and must be null when missing or unreadable. Always use null for referenceRange. No guessed values, units, labels, dates, context or ranges.
+- Ignore brand names, buttons, battery icons, averages (AVG) and error codes. If the device shows only an error (e.g. E-1) with no reading, reply reject.
+- title for device photos: "Blood glucose reading" or "Blood pressure reading". labName: null.
 - All string values must be trimmed. Return valid JSON only.`;
 
 export const OCR_TEXT_SYSTEM_PROMPT = `You structure lab-report TEXT extracted from a medical PDF into JSON. The text is the raw extracted layer of a medical lab/scan report page.

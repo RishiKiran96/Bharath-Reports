@@ -1,0 +1,9 @@
+.env
+self-hosted/.git
+self-hosted/node_modules
+self-hosted/api/node_modules
+self-hosted/.next
+self-hosted/.sites-runtime
+self-hosted/archive
+self-hosted/docs
+self-hosted/tools

@@ -77,9 +77,10 @@ export const BLOOD_PANELS: BloodPanel[] = [
 ];
 
 export const TEST_CATALOG: CatalogTest[] = [
-  { id: "bp_systolic", name: "Systolic blood pressure", aliases: ["Systolic", "Systolic BP"], panel: "Vital signs", unit: "mmHg", referenceRange: "" },
-  { id: "bp_diastolic", name: "Diastolic blood pressure", aliases: ["Diastolic", "Diastolic BP"], panel: "Vital signs", unit: "mmHg", referenceRange: "" },
-  { id: "pulse_rate", name: "Pulse rate", aliases: ["Pulse", "Heart rate"], panel: "Vital signs", unit: "bpm", referenceRange: "" },
+  { id: "bp_combined", name: "Blood pressure", aliases: ["BP", "Blood pressure reading", "Systolic/diastolic blood pressure"], panel: "Vital signs", unit: "mmHg", referenceRange: "" },
+  { id: "bp_systolic", name: "Systolic blood pressure", aliases: ["Systolic", "Systolic BP", "SYS", "SBP"], panel: "Vital signs", unit: "mmHg", referenceRange: "" },
+  { id: "bp_diastolic", name: "Diastolic blood pressure", aliases: ["Diastolic", "Diastolic BP", "DIA", "DBP"], panel: "Vital signs", unit: "mmHg", referenceRange: "" },
+  { id: "pulse_rate", name: "Pulse rate", aliases: ["Pulse", "Heart rate", "PUL", "PR"], panel: "Vital signs", unit: "bpm", referenceRange: "" },
   // ---- Complete Blood Count (CBC) ---------------------------------------
   { id: "hemoglobin", name: "Hemoglobin", aliases: ["Hb", "Hgb", "Haemoglobin"], panel: "Complete Blood Count (CBC)", unit: "g/dL", referenceRange: "13.5–17.5 (M) / 12.0–15.5 (F)" },
   { id: "hematocrit", name: "Hematocrit", aliases: ["Hct", "PCV", "Packed Cell Volume", "Haematocrit"], panel: "Complete Blood Count (CBC)", unit: "%", referenceRange: "40–52 (M) / 36–47 (F)" },
@@ -134,6 +135,8 @@ export const TEST_CATALOG: CatalogTest[] = [
 
   // ---- Blood Sugar / Diabetes ---------------------------------------------
   { id: "fbs", name: "Fasting Blood Sugar", aliases: ["FBS", "Fasting glucose", "FBG"], panel: "Blood Sugar / Diabetes", unit: "mg/dL", referenceRange: "70–100", notes: "Fasting 8+ hrs; 100–125 impaired fasting" },
+  { id: "premeal_glucose", name: "Pre-meal Blood Sugar", aliases: ["Pre-meal glucose", "Preprandial glucose", "Preprandial blood sugar"], panel: "Blood Sugar / Diabetes", unit: "", referenceRange: "" },
+  { id: "glucose_unspecified", name: "Blood Glucose", aliases: ["Glucose", "Blood sugar", "Blood glucose reading", "Glucometer reading", "Blood glucose (context unknown)"], panel: "Blood Sugar / Diabetes", unit: "", referenceRange: "" },
   { id: "ppbs", name: "Postprandial Blood Sugar", aliases: ["PPBS", "2h PP", "Post-meal glucose", "PP2"], panel: "Blood Sugar / Diabetes", unit: "mg/dL", referenceRange: "<140", notes: "2 hrs after a meal" },
   { id: "rbs", name: "Random Blood Sugar", aliases: ["RBS", "Random glucose", "Casual glucose"], panel: "Blood Sugar / Diabetes", unit: "mg/dL", referenceRange: "70–140" },
   { id: "hba1c", name: "HbA1c", aliases: ["Hemoglobin A1c", "Glycated hemoglobin", "A1C"], panel: "Blood Sugar / Diabetes", unit: "%", referenceRange: "4.0–5.6", notes: "5.7–6.4 prediabetes; ≥6.5 diabetes" },

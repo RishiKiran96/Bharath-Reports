@@ -102,6 +102,8 @@ export type OcrResult = {
 export type OcrReport = {
   title: string;
   reportDate: string | null;
+  measurementTime?: string;
+  source?: "glucometer" | "blood-pressure-monitor";
   labName: string | null;
   results: OcrResult[];
 };
@@ -159,6 +161,28 @@ export class ApiClient {
       );
     }
     return body as T;
+  }
+
+  authOptions(signal?: AbortSignal) {
+    return this.request<{ google: boolean; email: boolean; phone: boolean }>("/auth/options", { signal });
+  }
+  requestEmailCode(email: string, signal?: AbortSignal) {
+    return this.request<{ accepted: true; challengeId: string }>("/auth/email/request", { json: { email }, signal });
+  }
+  verifyEmailCode(challengeId: string, code: string, signal?: AbortSignal) {
+    return this.request<{ user: { id: string }; csrfProtected: true }>("/auth/email/verify", { json: { challengeId, code }, signal });
+  }
+  googleStart(signal?: AbortSignal, rememberMe = false) {
+    return this.request<{ url: string }>("/auth/google/start", { json: { rememberMe }, signal });
+  }
+  getOnboarding(signal?: AbortSignal) {
+    return this.request<{ completed: boolean }>("/onboarding", { signal });
+  }
+  completeOnboarding(signal?: AbortSignal) {
+    return this.request<void>("/onboarding", { json: {}, signal });
+  }
+  feedback(page: string, category: string, message: string, signal?: AbortSignal) {
+    return this.request<void>("/feedback", { json: { page, category, message }, signal });
   }
 
   requestOtp(phone: string, inviteToken: string, signal?: AbortSignal) {
@@ -300,4 +324,512 @@ export class ApiClient {
   ocrExtract(input: { imageBase64: string; mimeType: OcrMime }, signal?: AbortSignal) {
     return this.request<OcrExtractResponse>("/ocr/extract", { method: "POST", json: input, signal });
   }
+
+  // ── Control Centre (admin) ──────────────────────────────────
+  adminSession(signal?: AbortSignal) {
+    return this.request<AdminSession>("/admin/session", { signal });
+  }
+
+  adminLogin(username: string, password: string, signal?: AbortSignal) {
+    return this.request<AdminLoginChallenge>("/admin/auth/login", {
+      json: { username, password },
+      signal,
+    });
+  }
+
+  adminVerifyMfa(code: string, signal?: AbortSignal) {
+    return this.request<AdminSession>("/admin/auth/mfa", { json: { code }, signal });
+  }
+
+  adminLogout(signal?: AbortSignal) {
+    return this.request<void>("/admin/auth/logout", { method: "POST", json: {}, signal });
+  }
+
+  adminOverview(range: AdminRange, signal?: AbortSignal) {
+    return this.request<AdminOverview>(`/admin/overview?range=${encodeURIComponent(range)}`, { signal });
+  }
+
+  adminUsage(range: AdminRange, signal?: AbortSignal) {
+    return this.request<AdminUsage>(`/admin/usage?range=${encodeURIComponent(range)}`, { signal });
+  }
+
+  adminInfrastructure(range: AdminRange, signal?: AbortSignal) {
+    return this.request<AdminInfrastructure>(`/admin/infrastructure?range=${encodeURIComponent(range)}`, { signal });
+  }
+
+  adminSecurity(range: AdminRange, signal?: AbortSignal) {
+    return this.request<AdminSecurity>(`/admin/security?range=${encodeURIComponent(range)}`, { signal });
+  }
+
+  adminListUsers(query: AdminUserQuery = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams();
+    if (query.q?.trim()) params.set("q", query.q.trim());
+    if (query.auth) params.set("auth", query.auth);
+    if (query.sort) params.set("sort", query.sort);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const qs = params.toString();
+    return this.request<AdminUserList>(`/admin/users${qs ? `?${qs}` : ""}`, { signal });
+  }
+
+  adminListFeedback(query: AdminFeedbackQuery = {}, signal?: AbortSignal) {
+    const params = new URLSearchParams();
+    if (query.status) params.set("status", query.status);
+    if (query.priority) params.set("priority", query.priority);
+    if (query.category?.trim()) params.set("category", query.category.trim());
+    if (query.triage) params.set("triage", query.triage);
+    if (query.q?.trim()) params.set("q", query.q.trim());
+    if (query.sort) params.set("sort", query.sort);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const qs = params.toString();
+    return this.request<AdminFeedbackList>(`/admin/feedback${qs ? `?${qs}` : ""}`, { signal });
+  }
+
+  adminUpdateFeedback(id: string, patch: AdminFeedbackPatch, signal?: AbortSignal) {
+    return this.request<{ item: AdminFeedbackItem }>(
+      `/admin/feedback/${encodeURIComponent(id)}`,
+      { method: "PATCH", json: patch, signal },
+    );
+  }
+
+  adminAuthorizeAgent(id: string, signal?: AbortSignal) {
+    return this.request<{ item: AdminFeedbackItem }>(
+      `/admin/feedback/${encodeURIComponent(id)}/authorize-agent`,
+      { method: "POST", json: {}, signal },
+    );
+  }
+
+  adminRequeueFeedback(id: string, signal?: AbortSignal) {
+    return this.request<{ item: AdminFeedbackItem }>(
+      `/admin/feedback/${encodeURIComponent(id)}/requeue`,
+      { method: "POST", json: {}, signal },
+    );
+  }
+
+  adminAgentModels(signal?: AbortSignal) {
+    return this.request<AdminAgentModels>("/admin/agent-models", { signal });
+  }
+
+  adminSetDefaultAgentModel(model: string, role: AgentRole = "implementation", signal?: AbortSignal) {
+    return this.request<{ defaultModel: string }>("/admin/agent-models/default", {
+      method: "PUT", json: { model, role }, signal,
+    });
+  }
+
+  adminCreateGithubIssue(id: string, signal?: AbortSignal) {
+    return this.request<{ item: AdminFeedbackItem; issueUrl: string }>(
+      `/admin/feedback/${encodeURIComponent(id)}/github`,
+      { method: "POST", json: { confirm: true }, signal },
+    );
+  }
+}
+
+export type AdminRange = "today" | "7d" | "30d" | "90d";
+
+export type AdminSession = { admin: { username: string } };
+export type AdminLoginChallenge = { mfaRequired: true; expiresInSeconds: number };
+
+export type AdminHealthStatus = "up" | "degraded" | "down" | "unknown";
+export type AdminMonitorStatus =
+  | "up"
+  | "down"
+  | "pending"
+  | "maintenance"
+  | "paused"
+  | "unknown";
+
+export type AdminTrendPoint = { date: string; count: number };
+export type AdminLabelCount = { label: string; count: number };
+
+export type AdminOverview = {
+  range: AdminRange;
+  generatedAt: string;
+  website: {
+    status: AdminHealthStatus;
+    uptimePct: number | null;
+    avgResponseMs: number | null;
+    monitors: {
+      id: number;
+      name: string;
+      type: string;
+      status: AdminMonitorStatus;
+      uptimePct: number | null;
+      lastPingMs: number | null;
+      lastCheckAt: string | null;
+      certDaysRemaining: number | null;
+    }[];
+  };
+  users: {
+    total: number;
+    new: number;
+    active: number;
+    activeDaily: number;
+    activeMonthly: number;
+    returning: number;
+    conversionPct: number | null;
+    registrationTrend: AdminTrendPoint[];
+  };
+  reports: {
+    total: number;
+    created: number;
+    failed: number;
+    ocrSuccess: number;
+    ocrFailed: number;
+    trend: AdminTrendPoint[];
+  };
+  feedback: {
+    unresolved: number;
+    unread: number;
+    totalInRange: number;
+    trend: AdminTrendPoint[];
+  };
+  server: {
+    cpuPct: number | null;
+    memPct: number | null;
+    diskPct: number | null;
+    swapPct: number | null;
+    load1: number | null;
+    tempC: number | null;
+    containersRunning: number;
+    containersTotal: number;
+    updatedAt: string | null;
+  };
+  backup: {
+    lastSuccessAt: string | null;
+    lastStatus: "success" | "failed" | null;
+    lastSizeBytes: number | null;
+  };
+  services: { umami: boolean; monitoring: boolean };
+};
+
+export type AdminUmamiSession = {
+  sessionId: string;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  pageviews: number;
+  events: number;
+  country: string | null;
+  browser: string | null;
+  os: string | null;
+  device: string | null;
+  language: string | null;
+  paths: string[];
+};
+
+export type AdminUsage = {
+  range: AdminRange;
+  visitors: number;
+  pageviews: number;
+  visits: number;
+  bounceRatePct: number | null;
+  avgSessionSeconds: number | null;
+  daily: { date: string; visitors: number; pageviews: number }[];
+  sources: AdminLabelCount[];
+  devices: AdminLabelCount[];
+  browsers: AdminLabelCount[];
+  countries: AdminLabelCount[];
+  pages: AdminLabelCount[];
+  recentSessions: AdminUmamiSession[];
+  registrationTrend: AdminTrendPoint[];
+  activeDaily: AdminTrendPoint[];
+  activeMonthly: number;
+  returningUsers: number;
+  conversionPct: number | null;
+  featureUsage: { name: string; label: string; count: number }[];
+  reportStats: {
+    total: number;
+    created: number;
+    success: number;
+    failed: number;
+    ocrSuccess: number;
+    ocrFailed: number;
+    trend: AdminTrendPoint[];
+  };
+  configured: boolean;
+};
+
+export type AdminHostCurrent = {
+  cpuPct: number | null;
+  memPct: number | null;
+  diskPct: number | null;
+  swapPct: number | null;
+  load1: number | null;
+  load5: number | null;
+  load15: number | null;
+  tempC: number | null;
+  uptimeSec: number | null;
+  updatedAt: string | null;
+};
+
+export type AdminHostHistoryPoint = {
+  time: string;
+  cpuPct: number | null;
+  memPct: number | null;
+  diskPct: number | null;
+  swapPct: number | null;
+};
+
+export type AdminContainer = {
+  name: string;
+  status: string;
+  health: string | null;
+  cpuPct: number | null;
+  memBytes: number | null;
+  image: string | null;
+  updatedAt: string | null;
+};
+
+export type AdminContainerEvent = {
+  container: string;
+  prevStatus: string | null;
+  newStatus: string;
+  createdAt: string;
+};
+
+export type AdminUptimeMonitor = {
+  id: number;
+  name: string;
+  type: string;
+  url: string | null;
+  status: string;
+  uptimePct: number | null;
+  avgPingMs: number | null;
+  lastPingMs: number | null;
+  lastCheckAt: string | null;
+  certDaysRemaining: number | null;
+  certValidTo: string | null;
+};
+
+export type AdminUptimeSeriesPoint = {
+  monitorId: number;
+  time: string;
+  up: number;
+  down: number;
+  avgPingMs: number | null;
+};
+
+export type AdminBackupRun = {
+  startedAt: string;
+  finishedAt: string | null;
+  status: string;
+  sizeBytes: number | null;
+  errorCode: string | null;
+};
+
+export type AdminInfrastructure = {
+  range: AdminRange;
+  host: {
+    current: AdminHostCurrent;
+    history: AdminHostHistoryPoint[];
+    containers: AdminContainer[];
+    events: AdminContainerEvent[];
+  };
+  uptime: {
+    monitors: AdminUptimeMonitor[];
+    series: AdminUptimeSeriesPoint[];
+  };
+  backups: {
+    lastSuccessAt: string | null;
+    lastStatus: string | null;
+    lastSizeBytes: number | null;
+    runs: AdminBackupRun[];
+  };
+  links: { kuma: string; umami: string; beszel: string };
+  generatedAt: string;
+};
+
+export type AdminSecurityEvent = {
+  kind: string;
+  severity?: string;
+  route: string | null;
+  detail: string | null;
+  ipHint: string | null;
+  createdAt: string;
+};
+
+export type AdminSecurity = {
+  range: AdminRange;
+  ssl: {
+    host: string;
+    validTo: string | null;
+    daysRemaining: number | null;
+    issuer: string | null;
+    updatedAt: string | null;
+  };
+  failedAuth: {
+    total: number;
+    byKind: { kind: string; count: number }[];
+    recent: AdminSecurityEvent[];
+  };
+  rateLimited: {
+    total: number;
+    recent: AdminSecurityEvent[];
+  };
+  suspicious: {
+    total: number;
+    recent: AdminSecurityEvent[];
+  };
+  adminActivity: {
+    id: string;
+    admin: string;
+    action: string;
+    targetType: string | null;
+    targetId: string | null;
+    metadata: Record<string, unknown>;
+    createdAt: string;
+  }[];
+  events: AdminSecurityEvent[];
+  visitors: {
+    ipHint: string;
+    events: number;
+    kinds: number;
+    users: number;
+    firstSeenAt: string;
+    lastSeenAt: string;
+  }[];
+  generatedAt: string;
+};
+
+export type AdminUser = {
+  id: string;
+  memberCode: string | null;
+  createdAt: string;
+  tourCompletedAt: string | null;
+  authMethod: string;
+  auth: { google: boolean; email: boolean; phone: boolean };
+  plan: string;
+  subscriptionStatus: string;
+  periodEnd: string | null;
+  personsCount: number;
+  reportsCount: number;
+  feedbackCount: number;
+  sessionsCount: number;
+  lastLoginAt: string | null;
+  lastActivityAt: string | null;
+};
+
+export type AdminUserQuery = {
+  q?: string;
+  auth?: "google" | "email" | "phone" | "";
+  sort?: "newest" | "oldest";
+  limit?: number;
+  offset?: number;
+};
+
+export type AdminUserList = {
+  items: AdminUser[];
+  total: number;
+};
+
+export type AdminFeedbackStatus =
+  | "new"
+  | "reviewing"
+  | "planned"
+  | "in_progress"
+  | "resolved"
+  | "archived";
+export type AdminFeedbackPriority = "low" | "medium" | "high" | "critical";
+
+export type AdminFeedbackUser = {
+  id: string;
+  authMethod: string;
+  createdAt: string | null;
+  plan: string | null;
+};
+
+export type AdminFeedbackItem = {
+  id: string;
+  page: string;
+  category: string;
+  message: string;
+  createdAt: string;
+  status: AdminFeedbackStatus;
+  priority: AdminFeedbackPriority;
+  readAt: string | null;
+  notes: string | null;
+  agentModel: string | null;
+  agentJobId: string | null;
+  triageStatus: string;
+  triageCategory: string | null;
+  triageConfidence: number | null;
+  triageReason: string | null;
+  triageSummary: string | null;
+  severity: string | null;
+  duplicateOfIssueNumber: number | null;
+  affectedCount: number;
+  agentAuthorized: boolean;
+  classifierModel: string | null;
+  agentJobQueuedAt: string | null;
+  githubIssueUrl: string | null;
+  githubIssueNumber: number | null;
+  user: AdminFeedbackUser | null;
+};
+
+export type AdminFeedbackQuery = {
+  status?: AdminFeedbackStatus | "";
+  priority?: AdminFeedbackPriority | "";
+  category?: string;
+  triage?: string;
+  q?: string;
+  sort?: "newest" | "oldest";
+  limit?: number;
+  offset?: number;
+};
+
+export type AdminFeedbackList = {
+  items: AdminFeedbackItem[];
+  total: number;
+  unreadCount: number;
+  triageCounts?: Record<string, number>;
+};
+
+export type AdminFeedbackPatch = {
+  status?: AdminFeedbackStatus;
+  priority?: AdminFeedbackPriority;
+  notes?: string;
+  read?: boolean;
+  agentModel?: string | null;
+};
+
+export type AgentRole = "implementation" | "review" | "orchestration";
+
+export type AdminModelOption = {
+  id: string;
+  provider: "opencode-go" | "codex";
+  model: string;
+  label: string;
+};
+
+export type AdminAgentModels = {
+  models: AdminModelOption[];
+  opencodeGoModels: string[];
+  codexModels: string[];
+  defaults: Record<AgentRole, string>;
+  defaultModel: string;
+  triage?: {
+    enabled: boolean;
+    autoIssue: boolean;
+    classifierModel: string;
+    minConfidence: number;
+    maxAgentJobsPerHour: number;
+    maxIssuesPerDay: number;
+  };
+  githubConfigured: boolean;
+};
+
+export const ADMIN_FEEDBACK_EXPORT_PATH = "/api/v1/admin/feedback/export.csv";
+
+/** Same-origin CSV download URL preserving the active feedback filters. */
+export function adminFeedbackExportUrl(
+  query: Pick<AdminFeedbackQuery, "status" | "priority" | "category" | "q" | "sort"> = {},
+): string {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.priority) params.set("priority", query.priority);
+  if (query.category?.trim()) params.set("category", query.category.trim());
+  if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.sort) params.set("sort", query.sort);
+  const qs = params.toString();
+  return qs ? `${ADMIN_FEEDBACK_EXPORT_PATH}?${qs}` : ADMIN_FEEDBACK_EXPORT_PATH;
 }

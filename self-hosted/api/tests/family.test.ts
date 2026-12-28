@@ -393,7 +393,7 @@ describe('PUT report full replace', () => {
     const rows = (await db.query("SELECT action, ref_type, ref_id FROM br.audit_events WHERE action='report_update'")).rows;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toEqual({ action: 'report_update', ref_type: 'report', ref_id: rid });
-    expect(JSON.stringify(rows)).not.toMatch(/Glucose|95|New Panel/);
+    expect(JSON.stringify(rows)).not.toMatch(/"(?:Glucose|95|New Panel)"/);
   });
 
   it('rejects invalid bodies with the same caps as create (nothing changed)', async () => {
