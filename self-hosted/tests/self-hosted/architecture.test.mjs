@@ -260,16 +260,22 @@ test("OCR cleanup invalidates the run and gates post-unmount saves (source regre
   assert.match(ocr, /if\s*\(mountedRef\.current\)\s*setSavingDraftId\(null\);/);
 });
 
-test("OCR drafts require deliberate confirmation (no silent fuzzy auto-accept)", () => {
+test("OCR drafts auto-confirm exact catalog names only, never fuzzy matches", () => {
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
   // Guessed catalog mappings must not be silently accepted.
   assert.ok(!ocr.includes("closestCatalog"), "OcrCard must not fuzzy auto-accept catalog matches");
-  // Drafts start unconfirmed and saving stays blocked until the user picks.
-  assert.match(ocr, /testId:\s*""/);
+  // Only an exact catalog name/alias auto-confirms a result; anything else
+  // keeps its verbatim lab testName and stays pickable in review.
+  assert.ok(ocr.includes("exactCatalog"), "OcrCard auto-confirms via exactCatalog only");
+  assert.match(ocr, /testId:\s*exact\?\.id \?\? ""/);
+  // Saving requires a picked test OR the verbatim lab name — a PDF result
+  // with no catalog entry must not make the whole report unsavable.
   assert.ok(
-    ocr.includes("!r.testId"),
-    "OcrCard save must stay blocked until every result has a picked test",
+    ocr.includes("!r.testName.trim()"),
+    "OcrCard save must allow verbatim lab names, blocking only nameless results",
   );
+  // Save errors render inside the draft card, next to its Save button.
+  assert.ok(ocr.includes("draftError?.id === d.id"), "draft error is scoped to its draft card");
   // Lab-provided unit/range survive verbatim (no catalog overwrite).
   assert.ok(ocr.includes("r.unit"), "OcrCard must preserve the lab unit");
   assert.ok(ocr.includes("r.referenceRange"), "OcrCard must preserve the lab reference range");

@@ -361,12 +361,16 @@ export default function RecordsPage() {
   // OcrCard keeps the draft and surfaces a friendly message.
   async function saveOcrDraft(draft: OcrDraft) {
     if (!activePerson) throw new Error(t("error.sessionExpired.generic"));
-    // Uniformity: every OCR result must resolve to a catalog testId.
-    if (draft.results.length === 0 || draft.results.some((r) => !r.testId || !byId(r.testId))) {
+    // Every OCR result needs a catalog testId or the lab-printed name
+    // verbatim (non-catalog PDF tests must not make the report unsavable).
+    if (draft.results.length === 0 || draft.results.some((r) => (!r.testId || !byId(r.testId)) && !r.testName.trim())) {
       throw new Error(t("error.pickTests"));
     }
-    // Panel-aware title derives from canonical test names, never raw OCR text.
-    const title = deriveReportTitleForTests(draft.results.map((r) => r.testId));
+    // Panel-aware title when every result resolved to the catalog; otherwise
+    // canonical names where picked, lab-printed names where not.
+    const title = draft.results.every((r) => r.testId && byId(r.testId))
+      ? deriveReportTitleForTests(draft.results.map((r) => r.testId))
+      : deriveReportTitle(draft.results.map((r) => ({ testName: byId(r.testId)?.name ?? r.testName })));
     if(reportBusy||deletingId||transferBusy)throw new Error(t("form.saving"));
     setReportBusy(true);
     const ac = beginOp();

@@ -18,7 +18,7 @@ import {
   type OcrMime,
   type OcrReport,
 } from "@/lib/api/client";
-import { byId, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { byId, exactCatalog, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
 import { dateIso, deriveReportTitle } from "./format";
 import { hasPdfSignature } from "@/lib/data/upload";
 import { TestSelect } from "./TestSelect";
@@ -133,9 +133,12 @@ function friendlyOcrError(e: unknown): string {
 }
 
 /**
- * Build an editable draft from an OCR report. Catalog matches are NEVER
- * auto-accepted: every result starts unconfirmed (testId "") so the user must
- * deliberately pick the test from the list before saving. The lab-provided
+ * Build an editable draft from an OCR report. A result is auto-confirmed
+ * ONLY when the lab-printed test name is an exact catalog name/alias
+ * (exactCatalog) — fuzzy/closest matches are never guessed. Every other
+ * result keeps its verbatim lab testName and can be saved as printed
+ * (e.g. PDF tests with no catalog entry), or canonicalized by picking a
+ * catalog test in review. The lab-provided
  * testName/value/unit/referenceRange are preserved verbatim — catalog typical
  * ranges must not overwrite them. Synthetic-only use.
  */
@@ -144,13 +147,16 @@ export function buildOcrDraft(report: OcrReport): OcrDraft {
     report.title === "Blood glucose reading" ? "glucometer" :
       report.title === "Blood pressure reading" ? "blood-pressure-monitor" : undefined
   );
-  const results: OcrDraftResult[] = report.results.map((r) => ({
-    testId: "",
-    testName: r.testName,
-    value: r.value ?? "",
-    ...(r.unit ? { unit: r.unit } : {}),
-    ...(r.referenceRange ? { referenceRange: r.referenceRange } : {}),
-  }));
+  const results: OcrDraftResult[] = report.results.map((r) => {
+    const exact = exactCatalog(r.testName);
+    return {
+      testId: exact?.id ?? "",
+      testName: r.testName,
+      value: r.value ?? "",
+      ...(r.unit ? { unit: r.unit } : {}),
+      ...(r.referenceRange ? { referenceRange: r.referenceRange } : {}),
+    };
+  });
   return {
     id: uid(),
     reportDate: report.reportDate ?? (source ? "" : dateIso(0)),
@@ -170,7 +176,10 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
   const [processing, setProcessing] = useState(false);
   const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
-  const [draftError, setDraftError] = useState<string | null>(null);
+  // Save/validation error scoped to the draft it belongs to, rendered next
+  // to that draft's Save button (a PDF draft can be long enough that an
+  // error shown above the draft is off-screen when Save is clicked).
+  const [draftError, setDraftError] = useState<{ id: string; message: string } | null>(null);
   const previewUrls = useRef<Set<string>>(new Set());
   const filesRef = useRef<Map<string, File>>(new Map());
   // Current OCR run controller. Aborted on unmount (logout/session reset /
@@ -344,9 +353,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   function addDraft(report: OcrReport) {
-    // Deliberate confirmation required: buildOcrDraft leaves every result
-    // unconfirmed (testId "") — the user picks each test via TestSelect.
-    // Lab unit/range preserved verbatim; save stays blocked until confirmed.
+    // buildOcrDraft auto-confirms exact catalog names only; fuzzy matches
+    // stay unpicked for the user to canonicalize (or save verbatim).
+    // Lab unit/range preserved verbatim either way.
     setOcrDrafts((prev) => [...prev, buildOcrDraft(report)]);
   }
 
@@ -372,24 +381,27 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   async function saveDraft(id: string) {
     const draft = ocrDrafts.find((d) => d.id === id);
     if (!draft) return;
-    if (draft.results.length === 0 || draft.results.some((r) => !r.testId || !byId(r.testId))) {
-      setDraftError(t("error.pickTests"));
+    // A result needs either a picked catalog test or the lab-printed name
+    // verbatim — blocking on "no catalog pick" alone made PDFs containing
+    // non-catalog tests impossible to save at all.
+    if (draft.results.length === 0 || draft.results.some((r) => (!r.testId || !byId(r.testId)) && !r.testName.trim())) {
+      setDraftError({ id, message: t("error.pickTests") });
       return;
     }
     if (draft.results.some((r) => !r.value.trim())) {
-      setDraftError(t("ocr.error.emptyValue"));
+      setDraftError({ id, message: t("ocr.error.emptyValue") });
       return;
     }
     if (draft.source && draft.results.some((r) => !r.unit?.trim())) {
-      setDraftError(t("ocr.error.deviceUnit"));
+      setDraftError({ id, message: t("ocr.error.deviceUnit") });
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.reportDate) || draft.reportDate > dateIso(0)) {
-      setDraftError(t("ocr.error.badDate"));
+      setDraftError({ id, message: t("ocr.error.badDate") });
       return;
     }
     if (draft.measurementTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.measurementTime)) {
-      setDraftError(t("ocr.error.badTime"));
+      setDraftError({ id, message: t("ocr.error.badTime") });
       return;
     }
     setSavingDraftId(id);
@@ -399,11 +411,13 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       if (mountedRef.current) setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
     } catch (e) {
       if (!mountedRef.current) return;
-      setDraftError(
-        e instanceof ApiClientError && e.status === 401
-          ? t("ocr.error.session")
-          : t("ocr.draft.saveError"),
-      );
+      setDraftError({
+        id,
+        message:
+          e instanceof ApiClientError && e.status === 401
+            ? t("ocr.error.session")
+            : t("ocr.draft.saveError"),
+      });
     } finally {
       if (mountedRef.current) setSavingDraftId(null);
     }
@@ -447,6 +461,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   function onPickTest(draftId: string, index: number, test: CatalogTest | null) {
+    setDraftError(null);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId
@@ -491,7 +506,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         </label>
       </div>}
       </div>
-      {(ocrQueue.length>0||ocrDrafts.length>0||draftError)&&<div className="report-intake__body">
+      {(ocrQueue.length>0||ocrDrafts.length>0)&&<div className="report-intake__body">
       <div className="ocr-actions">
         <button
           className="button button--primary"
@@ -558,8 +573,6 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           })}
         </ul>
       )}
-
-      {draftError && <p className="field__hint field__hint--error" role="alert">{draftError}</p>}
 
       {ocrDrafts.length > 0 && (
         <div className="ocr-drafts" aria-label={t("ocr.drafts.label")}>
@@ -691,6 +704,8 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                 </div>
 
                 {d.source && <button className="button" type="button" onClick={() => addDraftResult(d.id)} disabled={d.results.length >= 30 || savingDraftId === d.id}>{t("form.addRow")}</button>}
+
+                {draftError?.id === d.id && <p className="field__hint field__hint--error" role="alert">{draftError.message}</p>}
 
                 <div className="draft-card__actions">
                   <button
