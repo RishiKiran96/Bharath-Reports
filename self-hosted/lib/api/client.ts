@@ -407,6 +407,10 @@ export class ApiClient {
     );
   }
 
+  adminFeedbackResolution(id: string, signal?: AbortSignal) {
+    return this.request<AdminFeedbackResolution>(`/admin/feedback/${encodeURIComponent(id)}/resolution`, { signal });
+  }
+
   adminAgentModels(signal?: AbortSignal) {
     return this.request<AdminAgentModels>("/admin/agent-models", { signal });
   }
@@ -742,6 +746,14 @@ export type AdminFeedbackUser = {
   authMethod: string;
   createdAt: string | null;
   plan: string | null;
+};
+
+export type ResolutionJob = { state: string; action: string; updatedAt: string; createdAt: string; prNumber: number | null };
+export type AdminFeedbackResolution = {
+  available: boolean; stale: boolean; updatedAt: string | null; issueNumber: number | null;
+  triageStatus: string; agentAuthorized: boolean; feedbackStatus: string;
+  job: ResolutionJob | null; review: ResolutionJob | null;
+  pullRequestState: string | null; pullRequestUrl: string | null;
 };
 
 export type AdminFeedbackItem = {

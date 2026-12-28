@@ -7,6 +7,7 @@ import {
   adminFeedbackExportUrl,
   type AdminAgentModels,
   type AdminFeedbackItem,
+  type AdminFeedbackResolution,
   type AdminFeedbackList,
   type AdminModelOption,
   type AgentRole,
@@ -691,6 +692,63 @@ export default function AdminFeedback({
   );
 }
 
+function FeedbackResolution({ item, client, onUnauthorized }: { item: AdminFeedbackItem; client: ApiClient; onUnauthorized: () => void }) {
+  const [resolution, setResolution] = useState<AdminFeedbackResolution | null>(null);
+  const [error, setError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const result = await client.adminFeedbackResolution(item.id, controller.signal);
+        if (!controller.signal.aborted) { setResolution(result); setError(false); }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          if (isUnauthorizedError(err)) { onUnauthorized(); return; }
+          setError(true);
+        }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, 15_000);
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [client, item.id, item.githubIssueNumber, item.triageStatus, onUnauthorized, refresh]);
+
+  const triage = resolution?.triageStatus ?? item.triageStatus;
+  const issue = resolution?.issueNumber ?? item.duplicateOfIssueNumber ?? item.githubIssueNumber;
+  const job = resolution?.job;
+  const state = job?.state;
+  const order = ["RECEIVED", "ELIGIBILITY_CHECK", "QUEUED", "INVESTIGATING", "PLANNING", "IMPLEMENTING", "TESTING", "REVIEWING", "PR_OPEN", "AWAITING_APPROVAL", "APPROVED", "DEPLOYING", "DEPLOYED"];
+  const index = state ? order.indexOf(state) : -1;
+  const stage = (name: string) => {
+    const target = order.indexOf(name);
+    if (index < 0) return !job && resolution?.available && !resolution.stale ? "Pending" : "Unknown";
+    return index > target ? "Reached" : index === target ? "In progress" : "Pending";
+  };
+  const triaged = !["pending", "processing"].includes(triage);
+  const merged = resolution?.pullRequestState === "merged";
+  const rows = [
+    ["Feedback received", "Complete"],
+    ["Triage", triaged ? (TRIAGE_LABELS[triage] ?? titleCase(triage)) : titleCase(triage)],
+    ["GitHub issue", issue ? `#${issue}${item.duplicateOfIssueNumber ? " (canonical issue)" : ""}` : "Pending"],
+    ["Investigation", job?.action === "investigate" && state === "COMPLETED" ? "Complete" : stage("INVESTIGATING")],
+    ["Implementation", stage("IMPLEMENTING")],
+    ["Testing", stage("TESTING")],
+    ["Review", resolution?.review?.state === "COMPLETED" ? "Review posted" : resolution?.review?.state === "INVESTIGATING" ? "In progress" : stage("REVIEWING")],
+    ["Pull request", job?.prNumber ? `#${job.prNumber} · ${resolution?.pullRequestState ?? "created"}` : "Pending"],
+    ["Approval / merge", merged ? "Merged" : resolution?.pullRequestState === "closed" ? "Closed without merge" : state === "APPROVED" || state === "DEPLOYED" || state === "DEPLOYING" ? "Approved" : job?.prNumber && index >= order.indexOf("PR_OPEN") ? "Awaiting human review" : job?.prNumber && index >= 0 ? "Revision in progress" : "Pending"],
+    ["Deployment", state === "DEPLOYED" ? "Deployed" : state === "DEPLOYING" ? "In progress" : merged ? "Deployment not verified" : "Pending"],
+  ];
+  return <section className="admin-github" aria-label="Resolution timeline">
+    <div className="admin-filter-actions"><h3>Resolution timeline</h3><button type="button" className="admin-btn admin-btn--ghost" onClick={() => setRefresh(n => n + 1)}>Refresh</button></div>
+    <p className="admin-github__status" role="status">{error || resolution?.stale ? "Live status unavailable or stale. Showing last known information." : !resolution ? "Loading status…" : job ? `Kattappa: ${titleCase(job.state.replaceAll("_", " "))} · ${titleCase(job.action)}` : issue ? (resolution?.agentAuthorized ?? item.agentAuthorized ? "Waiting for an agent job" : "Awaiting agent authorization") : triaged ? (TRIAGE_LABELS[triage] ?? titleCase(triage)) : "Waiting for triage"}</p>
+    <ol className="admin-resolution-timeline">{rows.map(([label, value]) => <li key={label} data-progress={value === "In progress" ? "active" : ["Complete", "Reached", "Merged", "Deployed", "Review posted", "Approved"].includes(value) ? "done" : "waiting"}><span>{label}</span><strong>{value}</strong></li>)}</ol>
+    {resolution?.pullRequestUrl && <a href={resolution.pullRequestUrl} target="_blank" rel="noreferrer">View pull request</a>}
+    {resolution?.updatedAt && <small>Last checked {formatDateTime(resolution.updatedAt)}</small>}
+  </section>;
+}
+
 function FeedbackDetail({
   item,
   client,
@@ -1006,6 +1064,8 @@ function FeedbackDetail({
             </button>
           </div>
         </form>
+
+        <FeedbackResolution key={item.id} item={item} client={client} onUnauthorized={onUnauthorized} />
 
         <section className="admin-github" aria-labelledby={`${fieldId}-triage`}>
           <h3 id={`${fieldId}-triage`}>Automated triage</h3>
