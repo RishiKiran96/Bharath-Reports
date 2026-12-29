@@ -10,6 +10,9 @@
 //   decision. Only when the user chooses "add anyway" are the non-standard
 //   rows validated (value, and unit for device drafts); choosing "skip"
 //   submits the standard rows even if the non-standard rows are incomplete.
+//   Exception (edit mode, via `unchangedStored`): a non-standard row that
+//   is already stored exactly as written needs no decision and is kept on
+//   "skip" too — only newly added/changed non-standard rows pause for one.
 // - Blank names and unconfirmed rows (name exactly matches a catalog entry
 //   but was never deliberately picked) are rejected.
 // - At the records-page submission boundary the same partitioning applies:
@@ -43,9 +46,17 @@ export type NonStandardResolution<T extends SaveableRow> =
   | { kind: "error"; reason: SavePlanError }
   | { kind: "submit"; rows: T[] };
 
-export type SaveOptions = {
+export type SaveOptions<T extends SaveableRow = SaveableRow> = {
   /** Device (glucometer/BP monitor) drafts require a unit on every row. */
   requireUnit?: boolean;
+  /**
+   * Edit mode only: true for a non-standard row that is already stored
+   * exactly as written (left untouched since the report was loaded). Such
+   * rows are kept silently — they neither open the dialog nor are dropped
+   * by "Skip". Every other non-standard row (newly added, or changed since
+   * loading) still needs the add-anyway/skip decision.
+   */
+  unchangedStored?: (row: T) => boolean;
 };
 
 /**
@@ -54,34 +65,47 @@ export type SaveOptions = {
  * results:
  * - error/pickTests: no rows, a blank test name, or an unconfirmed row
  *   (typed name matching a catalog entry but never picked).
- * - error/emptyValue: a standard row has no value.
- * - error/deviceUnit: requireUnit and a standard row has no unit.
- * - dialog: non-standard rows present — the user decides add-anyway/skip.
- * - submit: every row is standard and complete.
+ * - error/emptyValue: a row that would be saved without asking (a standard
+ *   row, or an unchanged stored non-standard row in edit mode) has no value.
+ * - error/deviceUnit: requireUnit and such a row has no unit.
+ * - dialog: non-standard rows needing a decision are present (in edit mode,
+ *   newly added/changed ones only) — the user decides add-anyway/skip. The
+ *   plan's `standard` lists every row "Skip" would keep (standard rows plus
+ *   unchanged stored non-standard rows), and `nonStandard` only the rows
+ *   awaiting that decision.
+ * - submit: every row is standard (or unchanged stored) and complete.
  */
 export function planNonStandardSave<T extends SaveableRow>(
   rows: T[],
-  opts: SaveOptions = {},
+  opts: SaveOptions<T> = {},
 ): SavePlan<T> {
   if (rows.length === 0 || rows.some((r) => !r.testName.trim())) {
     return { kind: "error", reason: "pickTests" };
   }
   const { standard, nonStandard, unconfirmed } = partitionResults(rows);
   if (unconfirmed.length > 0) return { kind: "error", reason: "pickTests" };
-  if (standard.some((r) => !r.value.trim())) {
+  const pendingNonStandard = nonStandard.filter((r) => !opts.unchangedStored?.(r));
+  const kept = rows.filter(
+    (r) => standard.includes(r) || (opts.unchangedStored?.(r) && nonStandard.includes(r)),
+  );
+  if (kept.some((r) => !r.value.trim())) {
     return { kind: "error", reason: "emptyValue" };
   }
-  if (opts.requireUnit && standard.some((r) => !r.unit?.trim())) {
+  if (opts.requireUnit && kept.some((r) => !r.unit?.trim())) {
     return { kind: "error", reason: "deviceUnit" };
   }
-  if (nonStandard.length > 0) return { kind: "dialog", standard, nonStandard };
+  if (pendingNonStandard.length > 0) {
+    return { kind: "dialog", standard: kept, nonStandard: pendingNonStandard };
+  }
   return { kind: "submit", rows };
 }
 
 /**
  * Apply the user's add-anyway-or-skip decision from the alert dialog.
- * - Skip: submits ONLY the standard rows, however incomplete the
- *   non-standard rows are (error/pickTests when nothing standard remains).
+ * - Skip: submits ONLY the standard rows (plus, in edit mode, unchanged
+ *   stored non-standard rows — existing rows are never silently dropped),
+ *   however incomplete the pending non-standard rows are
+ *   (error/pickTests when nothing standard remains).
  * - Add anyway: validates every row about to be saved — blank/unconfirmed
  *   names, missing values, and (for device drafts) missing units — and only
  *   then submits all rows exactly as written.
@@ -89,14 +113,17 @@ export function planNonStandardSave<T extends SaveableRow>(
 export function resolveNonStandardSave<T extends SaveableRow>(
   rows: T[],
   includeNonStandard: boolean,
-  opts: SaveOptions = {},
+  opts: SaveOptions<T> = {},
 ): NonStandardResolution<T> {
-  const { standard, unconfirmed } = partitionResults(rows);
+  const { standard, nonStandard, unconfirmed } = partitionResults(rows);
   if (!includeNonStandard) {
-    if (standard.length === 0 || standard.some((r) => !r.testName.trim())) {
+    const kept = rows.filter(
+      (r) => standard.includes(r) || (opts.unchangedStored?.(r) && nonStandard.includes(r)),
+    );
+    if (kept.length === 0 || kept.some((r) => !r.testName.trim())) {
       return { kind: "error", reason: "pickTests" };
     }
-    return { kind: "submit", rows: standard };
+    return { kind: "submit", rows: kept };
   }
   if (
     rows.length === 0 ||

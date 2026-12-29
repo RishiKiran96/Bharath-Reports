@@ -123,6 +123,63 @@ test("resolve add-anyway: unconfirmed catalog names can never sneak in", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Edit mode — unchanged stored rows pass through, new/changed rows ask
+// ---------------------------------------------------------------------------
+
+type StoredRow = SaveableRow & { storedUnchanged?: boolean };
+const storedNonStandard = (over: Partial<StoredRow> = {}): StoredRow => ({
+  ...nonStandard({ testName: "Stored Panel X" }),
+  storedUnchanged: true,
+  ...over,
+});
+const editOpts = { unchangedStored: (r: StoredRow) => r.storedUnchanged === true };
+
+test("plan (edit): unchanged stored non-standard row submits directly, no dialog", () => {
+  const rows: StoredRow[] = [standard(), storedNonStandard()];
+  assert.deepEqual(planNonStandardSave(rows, editOpts), { kind: "submit", rows });
+});
+
+test("plan (edit): a newly added non-standard row cannot bypass the dialog", () => {
+  const rows: StoredRow[] = [standard(), storedNonStandard(), nonStandard({ testName: "Brand New Panel" })];
+  const plan = planNonStandardSave(rows, editOpts);
+  assert.equal(plan.kind, "dialog");
+  if (plan.kind !== "dialog") return;
+  // Only the new row awaits a decision; the unchanged stored row is kept
+  // either way and is never listed as pending.
+  assert.deepEqual(plan.nonStandard.map((r) => r.testName), ["Brand New Panel"]);
+  assert.deepEqual(plan.standard.map((r) => r.testName), ["Hemoglobin", "Stored Panel X"]);
+});
+
+test("resolve skip (edit): drops only the new row, keeps the unchanged stored row", () => {
+  const rows: StoredRow[] = [
+    standard(),
+    storedNonStandard(),
+    nonStandard({ testName: "Brand New Panel", value: "" }),
+  ];
+  const resolution = resolveNonStandardSave(rows, false, editOpts);
+  assert.equal(resolution.kind, "submit");
+  if (resolution.kind !== "submit") return;
+  assert.deepEqual(resolution.rows.map((r) => r.testName), ["Hemoglobin", "Stored Panel X"]);
+});
+
+test("resolve add-anyway (edit): submits every row exactly as written, in order", () => {
+  const rows: StoredRow[] = [
+    storedNonStandard(),
+    standard(),
+    nonStandard({ testName: "Brand New Panel", value: "9" }),
+  ];
+  assert.deepEqual(resolveNonStandardSave(rows, true, editOpts), { kind: "submit", rows });
+});
+
+test("resolve skip (edit): nothing standard left but a stored row remains saveable", () => {
+  const rows: StoredRow[] = [storedNonStandard(), nonStandard({ testName: "Brand New Panel" })];
+  const resolution = resolveNonStandardSave(rows, false, editOpts);
+  assert.equal(resolution.kind, "submit");
+  if (resolution.kind !== "submit") return;
+  assert.deepEqual(resolution.rows.map((r) => r.testName), ["Stored Panel X"]);
+});
+
+// ---------------------------------------------------------------------------
 // resolveReportSave — records-page submission boundary + payload derivation
 // ---------------------------------------------------------------------------
 

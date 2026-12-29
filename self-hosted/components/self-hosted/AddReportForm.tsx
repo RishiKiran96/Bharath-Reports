@@ -57,6 +57,13 @@ type EditorRow = {
   referenceRange: string;
   unitAuto: boolean;
   rangeAuto: boolean;
+  /**
+   * Edit mode only: the row exactly as loaded from the stored report.
+   * Present on rows prefilled from `initial` and preserved across edits,
+   * so an untouched stored row can be told apart from a newly added or
+   * changed one at save time.
+   */
+  stored?: { testName: string; value: string; unit: string; referenceRange: string };
 };
 
 type AddReportFormProps = {
@@ -95,6 +102,12 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
           referenceRange: r.referenceRange ?? "",
           unitAuto: false,
           rangeAuto: false,
+          stored: {
+            testName: r.testName,
+            value: r.value,
+            unit: r.unit ?? "",
+            referenceRange: r.referenceRange ?? "",
+          },
         };
       });
     }
@@ -140,6 +153,21 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     );
   }
 
+  // Edit mode: a stored row left exactly as loaded needs no add-anyway
+  // decision. A row added during editing, or a stored row changed in any
+  // field (name, value, unit, range), is treated as new and does need one.
+  function isUnchangedStored(row: EditorRow): boolean {
+    return (
+      !!row.stored &&
+      row.testName.trim() === row.stored.testName.trim() &&
+      row.value.trim() === row.stored.value.trim() &&
+      row.unit.trim() === row.stored.unit.trim() &&
+      row.referenceRange.trim() === row.stored.referenceRange.trim()
+    );
+  }
+
+  const editSaveOpts = initial ? { unchangedStored: isUnchangedStored } : {};
+
   function doSubmit(rowsToSave: EditorRow[]) {
     setPendingNonStandard(false);
     setSaveError("");
@@ -164,24 +192,15 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) || reportDate > dateIso(0) || Number.isNaN(new Date(`${reportDate}T00:00:00`).getTime())) { setSaveError(reportT("dateError")); return; }
     const meaningful = meaningfulRows();
     if (meaningful.length === 0) return;
-    // Edit mode: already-stored rows save as written (no dialog), but blank
-    // names/values and unconfirmed catalog-name rows are still rejected —
-    // the records-page boundary enforces the same rule.
-    if (initial) {
-      const { unconfirmed } = partitionResults(meaningful);
-      if (unconfirmed.length > 0 || meaningful.some((r) => !r.testName.trim() || !r.value.trim())) {
-        setSaveError(t("error.pickTests"));
-        return;
-      }
-      doSubmit(meaningful);
-      return;
-    }
     // Partition FIRST: a typed name that exactly matches a catalog entry
     // still needs a pick, but a name with NO catalog entry must not block
     // saving the other rows. Standard rows are validated now; non-standard
     // rows are validated only if the user chooses "add anyway" at the alert
-    // (an incomplete non-standard row can always be skipped instead).
-    const plan = planNonStandardSave(meaningful);
+    // (an incomplete non-standard row can always be skipped instead). In
+    // edit mode the dialog is needed only for non-standard rows that are
+    // new or changed since loading — untouched stored rows pass through
+    // as written, and "Skip" keeps them (see report-save.ts).
+    const plan = planNonStandardSave(meaningful, editSaveOpts);
     if (plan.kind === "error") {
       setSaveError(plan.reason === "emptyValue" ? t("ocr.error.emptyValue") : t("error.pickTests"));
       return;
@@ -194,7 +213,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
   }
 
   function resolveNonStandard(includeNonStandard: boolean) {
-    const resolution = resolveNonStandardSave(meaningfulRows(), includeNonStandard);
+    const resolution = resolveNonStandardSave(meaningfulRows(), includeNonStandard, editSaveOpts);
     setPendingNonStandard(false);
     if (resolution.kind === "error") {
       setSaveError(resolution.reason === "emptyValue" ? t("ocr.error.emptyValue") : t("error.pickTests"));
@@ -206,7 +225,15 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
   const titleTests = rows.filter((r) => r.testId).map((r) => r.testId);
   const willSave = titleTests.length > 0 ? deriveReportTitleForTests(titleTests) : "";
   const parts = partitionResults(rows.filter((r) => r.testName.trim() || r.testId));
-  const hasNonStandard = parts.nonStandard.length > 0;
+  // The banner promises an add-anyway/skip decision, so it shows only when
+  // such a decision is actually pending (in edit mode: new/changed rows).
+  const pendingRows = parts.nonStandard.filter((r) => !initial || !isUnchangedStored(r));
+  const hasNonStandard = pendingRows.length > 0;
+  const dialogParts = partitionResults(meaningfulRows());
+  const dialogPending = dialogParts.nonStandard.filter((r) => !initial || !isUnchangedStored(r));
+  const dialogKeptCount =
+    dialogParts.standard.length +
+    dialogParts.nonStandard.filter((r) => !!initial && isUnchangedStored(r)).length;
   const valid = !busy && reportDate && rows.some((r) => (r.testId || r.testName.trim()) && r.value.trim());
 
   return (
@@ -252,6 +279,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
           {rows.map((row, i) => {
             const sanity = row.testId && row.value.trim() && isSanityWarning(row.testId, row.value, row.unit.trim() || undefined);
             const nonStandard = isNonStandardTest(row.testId, row.testName);
+            const storedUnchanged = !!initial && nonStandard && isUnchangedStored(row);
             const shownName = row.testId ? row.testName : row.testName || t("form.testLabel");
             return (
               <div key={row.key} className="result-row">
@@ -273,7 +301,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
                       else patchRow(row.key, { testId: "", testName: "", unit: "", referenceRange: "", unitAuto: false, rangeAuto: false });
                     }}
                   />}
-                  {nonStandard && <p className="test-nonstandard-note" role="status">{t("nonstandard.note")}</p>}
+                  {nonStandard && <p className="test-nonstandard-note" role="status">{storedUnchanged ? t("nonstandard.storedNote") : t("nonstandard.note")}</p>}
                 </div>
                 <div className="result-row__cell">
                   <label className="auth-card__label" htmlFor={`row-value-${row.key}`}>{t("form.valueLabel")}</label>
@@ -363,8 +391,8 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
       <p className="auth-card__note">{t("form.syntheticNote")}</p>
       {pendingNonStandard && (
         <NonStandardTestsDialog
-          names={partitionResults(meaningfulRows()).nonStandard.map((r) => r.testName.trim())}
-          canSkip={partitionResults(meaningfulRows()).standard.length > 0}
+          names={dialogPending.map((r) => r.testName.trim())}
+          canSkip={dialogKeptCount > 0}
           busy={busy}
           onAddAnyway={() => resolveNonStandard(true)}
           onSkip={() => resolveNonStandard(false)}
