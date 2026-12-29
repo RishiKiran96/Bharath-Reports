@@ -18,7 +18,9 @@ import {
   type OcrMime,
   type OcrReport,
 } from "@/lib/api/client";
-import { byId, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { byId, isNonStandardTest, isSanityWarning, partitionResults, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { NonStandardTestsDialog } from "./NonStandardTestsDialog";
+import { planNonStandardSave, resolveNonStandardSave, type SavePlanError } from "./report-save";
 import { dateIso, deriveReportTitle } from "./format";
 import { hasPdfSignature } from "@/lib/data/upload";
 import { TestSelect } from "./TestSelect";
@@ -135,7 +137,9 @@ function friendlyOcrError(e: unknown): string {
 /**
  * Build an editable draft from an OCR report. Catalog matches are NEVER
  * auto-accepted: every result starts unconfirmed (testId "") so the user must
- * deliberately pick the test from the list before saving. The lab-provided
+ * deliberately pick a catalog test before saving — except names with no
+ * catalog entry at all, which are red-highlighted and resolved at save time
+ * (add anyway as-is, or skip just those rows). The lab-provided
  * testName/value/unit/referenceRange are preserved verbatim — catalog typical
  * ranges must not overwrite them. Synthetic-only use.
  */
@@ -171,6 +175,8 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   const [processing, setProcessing] = useState(false);
   const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
+  /** Draft awaiting the add-anyway-or-skip decision for non-standard tests. */
+  const [pendingNonStandardId, setPendingNonStandardId] = useState<string | null>(null);
   const previewUrls = useRef<Set<string>>(new Set());
   const filesRef = useRef<Map<string, File>>(new Map());
   // Current OCR run controller. Aborted on unmount (logout/session reset /
@@ -369,19 +375,25 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     if (files.length > 0) onOcrFiles(files);
   }
 
+  function draftSaveError(reason: SavePlanError): string {
+    return reason === "emptyValue"
+      ? t("ocr.error.emptyValue")
+      : reason === "deviceUnit"
+        ? t("ocr.error.deviceUnit")
+        : t("error.pickTests");
+  }
+
   async function saveDraft(id: string) {
     const draft = ocrDrafts.find((d) => d.id === id);
     if (!draft) return;
-    if (draft.results.length === 0 || draft.results.some((r) => !r.testId || !byId(r.testId))) {
-      setDraftError(t("error.pickTests"));
-      return;
-    }
-    if (draft.results.some((r) => !r.value.trim())) {
-      setDraftError(t("ocr.error.emptyValue"));
-      return;
-    }
-    if (draft.source && draft.results.some((r) => !r.unit?.trim())) {
-      setDraftError(t("ocr.error.deviceUnit"));
+    // Partition FIRST (shared with AddReportForm): names matching a catalog
+    // entry still need a deliberate pick; blank rows likewise. Standard-row
+    // values (and device units) are validated now. Non-standard rows (no
+    // catalog entry at all) must NOT block saving the standard results —
+    // they are only validated if the user chooses "add anyway" below.
+    const plan = planNonStandardSave(draft.results, { requireUnit: !!draft.source });
+    if (plan.kind === "error") {
+      setDraftError(draftSaveError(plan.reason));
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.reportDate) || draft.reportDate > dateIso(0)) {
@@ -392,10 +404,39 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       setDraftError(t("ocr.error.badTime"));
       return;
     }
+    if (plan.kind === "dialog") {
+      // Alert first: standard tests save now; the user decides about the
+      // non-standard ones (add anyway as-is, or skip just those).
+      setPendingNonStandardId(id);
+      return;
+    }
+    await persistDraft(draft);
+  }
+
+  /** Add-anyway / Skip decision for the non-standard alert. */
+  function resolveNonStandard(includeNonStandard: boolean) {
+    const draft = ocrDrafts.find((d) => d.id === pendingNonStandardId);
+    setPendingNonStandardId(null);
+    if (!draft) return;
+    // Skip saves the standard results only, however incomplete the red rows
+    // are. Add anyway keeps every row exactly as written (the parent fills
+    // reference range "-" where none was read) but validates them first.
+    const resolution = resolveNonStandardSave(draft.results, includeNonStandard, {
+      requireUnit: !!draft.source,
+    });
+    if (resolution.kind === "error") {
+      setDraftError(draftSaveError(resolution.reason));
+      return;
+    }
+    void persistDraft({ ...draft, results: resolution.rows });
+  }
+
+  async function persistDraft(draftToSave: OcrDraft) {
+    const id = draftToSave.id;
     setSavingDraftId(id);
     setDraftError(null);
     try {
-      await onSave(draft);
+      await onSave(draftToSave);
       if (mountedRef.current) setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
     } catch (e) {
       if (!mountedRef.current) return;
@@ -463,6 +504,8 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   const canRead = ocrQueue.some((it) => it.status === "queued" || it.status === "error");
+  const pendingDraft = pendingNonStandardId ? ocrDrafts.find((d) => d.id === pendingNonStandardId) : undefined;
+  const pendingParts = pendingDraft ? partitionResults(pendingDraft.results) : undefined;
 
   return (
     <section className={`ocr-card report-intake${firstReport ? " report-intake--first" : ""}`} aria-label={reportT("add")}>
@@ -568,6 +611,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
               d.results.every((r) => r.testId)
                 ? deriveReportTitleForTests(d.results.map((r) => r.testId))
                 : deriveReportTitle(d.results.map((r) => ({ testName: byId(r.testId)?.name ?? r.testName })));
+            const hasNonStandard = d.results.some((r) => isNonStandardTest(r.testId, r.testName));
             return (
               <article key={d.id} className="draft-card">
                 <div className="draft-card__head">
@@ -580,6 +624,10 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                 <p className="form-title-preview">
                   {t("form.willSave")} <strong>{draftTitle}</strong>
                 </p>
+
+                {hasNonStandard && (
+                  <p className="test-nonstandard-banner" role="status">{t("nonstandard.banner")}</p>
+                )}
 
                 {d.source && <p className="ocr-note">{t("ocr.draft.deviceHint")}</p>}
 
@@ -633,6 +681,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                     <tbody>
                       {d.results.map((r, i) => {
                         const sanity = r.testId && r.value.trim() && isSanityWarning(r.testId, r.value, r.unit);
+                        const nonStandard = isNonStandardTest(r.testId, r.testName);
                         return (
                           <tr key={`${r.testId}-${i}`}>
                             <th scope="row" data-label={t("ocr.draft.head.test")}>
@@ -641,8 +690,11 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                                 seedQuery={r.testName}
                                 placeholder={t("form.pickTest")}
                                 noMatchText={t("form.testNoMatch", { query: r.testName.trim() })}
+                                invalid={nonStandard}
+                                onQueryChange={(q) => updateDraftResult(d.id, i, { testName: q })}
                                 onChange={(t2) => onPickTest(d.id, i, t2)}
                               />
+                              {nonStandard && <p className="test-nonstandard-note" role="status">{t("nonstandard.note")}</p>}
                               {sanity && <p className="result-row__hint" role="status">{t("error.sanity", { test: r.testName })}</p>}
                             </th>
                             <td data-label={t("ocr.draft.head.value")}>
@@ -711,6 +763,16 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         </div>
       )}
       </div>}
+      {pendingDraft && pendingParts && (
+        <NonStandardTestsDialog
+          names={pendingParts.nonStandard.map((r) => r.testName.trim())}
+          canSkip={pendingParts.standard.length > 0}
+          busy={savingDraftId === pendingDraft.id}
+          onAddAnyway={() => resolveNonStandard(true)}
+          onSkip={() => resolveNonStandard(false)}
+          onCancel={() => setPendingNonStandardId(null)}
+        />
+      )}
     </section>
   );
 }

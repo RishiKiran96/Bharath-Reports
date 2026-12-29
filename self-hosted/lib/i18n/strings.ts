@@ -151,6 +151,14 @@ const EN: Record<string, string> = {
   "form.cancel": "Cancel",
   "form.notesLabel": "Notes (optional)",
   "form.syntheticNote": "Synthetic pilot — values are text only, no medical interpretation.",
+  "nonstandard.note": "Not in the standard test list — this test is highlighted red. Remove this row, pick a standard test, or save and choose whether to add it anyway or skip it.",
+  "nonstandard.storedNote": "Already saved on this report and not in the standard test list — this test is highlighted red. It is kept exactly as written when you save; remove this row if you no longer want it.",
+  "nonstandard.banner": "Tests highlighted red could not be found in the standard test list. Remove them with × or pick a standard test — or save the other tests and then decide about these.",
+  "nonstandard.dialog.title": "Some tests aren’t in the standard list",
+  "nonstandard.dialog.body": "These tests could not be found in the standard tests: {names}. The other tests can be saved now. Add {names} anyway exactly as written (reference range “-” if none), or skip just those tests?",
+  "nonstandard.addAnyway": "Add anyway",
+  "nonstandard.skip": "Skip these tests",
+  "nonstandard.only": "Every result here is non-standard, so skipping would leave nothing to save.",
 
   // ── OCR (add by photo / PDF) ───────────────────────────────────
   "ocr.title": "Add by photo",
@@ -412,6 +420,14 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "form.cancel": "రద్దు చేయండి",
   "form.notesLabel": "గమనికలు (ఐచ్ఛికం)",
   "form.syntheticNote": "సింథటిక్ పైలట్ — విలువలు పాఠ్యం మాత్రమే, వైద్య వివరణ లేదు.",
+  "nonstandard.note": "ప్రామాణిక పరీక్షల జాబితాలో లేదు — ఈ పరీక్షకు ఎరుపు రంగు పెట్టబడింది. ఈ వరుసను తొలగించండి, ప్రామాణిక పరీక్షను ఎంచుకోండి, లేదా సేవ్ చేసి దీనిని అలాగే జోడించాలా లేక దాటవేయాలా అని ఎంచుకోండి.",
+  "nonstandard.storedNote": "ఈ నివేదికలో ఇప్పటికే సేవ్ చేయబడింది మరియు ప్రామాణిక పరీక్షల జాబితాలో లేదు — ఈ పరీక్షకు ఎరుపు రంగు పెట్టబడింది. మీరు సేవ్ చేసినప్పుడు ఇది ఉన్నట్లుగానే ఉంచబడుతుంది; మీకు ఇది అవసరం లేకపోతే ఈ వరుసను తొలగించండి.",
+  "nonstandard.banner": "ఎరుపు రంగు పెట్టిన పరీక్షలు ప్రామాణిక జాబితాలో కనుగొనబడలేదు. వాటిని × తో తొలగించండి లేదా ప్రామాణిక పరీక్షను ఎంచుకోండి — లేదా మిగిలిన పరీక్షలను సేవ్ చేసి, వీటి గురించి తరువాత నిర్ణయించండి.",
+  "nonstandard.dialog.title": "కొన్ని పరీక్షలు ప్రామాణిక జాబితాలో లేవు",
+  "nonstandard.dialog.body": "ఈ పరీక్షలు ప్రామాణిక పరీక్షలలో కనుగొనబడలేదు: {names}. మిగిలిన పరీక్షలను ఇప్పుడు సేవ్ చేయవచ్చు. {names} ను వ్రాసినట్లే జోడించాలా (సూచన పరిధి లేకపోతే “-”), లేక ఆ పరీక్షలను మాత్రమే దాటవేయాలా?",
+  "nonstandard.addAnyway": "అలాగే జోడించండి",
+  "nonstandard.skip": "ఈ పరీక్షలను దాటవేయండి",
+  "nonstandard.only": "ఇక్కడి అన్ని ఫలితాలు ప్రామాణికేతరమైనవి, కాబట్టి దాటవేస్తే సేవ్ చేయడానికి ఏమీ మిగలదు.",
 
   // ── OCR ──
   "ocr.title": "ఫోటో ద్వారా జోడించండి",
@@ -663,6 +679,14 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "form.cancel": "ರದ್ದು ಮಾಡಿ",
   "form.notesLabel": "ಟಿಪ್ಪಣಿಗಳು (ಐಚ್ಛಿಕ)",
   "form.syntheticNote": "ಸಿಂಥೆಟಿಕ್ ಪೈಲಟ್ — ಮೌಲ್ಯಗಳು ಪಠ್ಯ ಮಾತ್ರ, ವೈದ್ಯಕೀಯ ವಿವರಣೆ ಇಲ್ಲ.",
+  "nonstandard.note": "ಪ್ರಮಾಣಿತ ಪರೀಕ್ಷೆಗಳ ಪಟ್ಟಿಯಲ್ಲಿಲ್ಲ — ಈ ಪರೀಕ್ಷೆಯನ್ನು ಕೆಂಪು ಬಣ್ಣದಲ್ಲಿ ಗುರುತಿಸಲಾಗಿದೆ. ಈ ಸಾಲನ್ನು ತೆಗೆದುಹಾಕಿ, ಪ್ರಮಾಣಿತ ಪರೀಕ್ಷೆಯನ್ನು ಆಯ್ಕೆ ಮಾಡಿ, ಅಥವಾ ಉಳಿಸಿ ಇದನ್ನು ಹಾಗೆಯೇ ಸೇರಿಸಬೇಕೇ ಅಥವಾ ಬಿಡಬೇಕೇ ಎಂದು ಆಯ್ಕೆ ಮಾಡಿ.",
+  "nonstandard.storedNote": "ಈ ವರದಿಯಲ್ಲಿ ಈಗಾಗಲೇ ಉಳಿಸಲಾಗಿದೆ ಮತ್ತು ಪ್ರಮಾಣಿತ ಪರೀಕ್ಷೆಗಳ ಪಟ್ಟಿಯಲ್ಲಿಲ್ಲ — ಈ ಪರೀಕ್ಷೆಯನ್ನು ಕೆಂಪು ಬಣ್ಣದಲ್ಲಿ ಗುರುತಿಸಲಾಗಿದೆ. ನೀವು ಉಳಿಸಿದಾಗ ಇದು ಇರುವಂತೆಯೇ ಉಳಿಯುತ್ತದೆ; ನಿಮಗೆ ಇದು ಬೇಡವಾದರೆ ಈ ಸಾಲನ್ನು ತೆಗೆದುಹಾಕಿ.",
+  "nonstandard.banner": "ಕೆಂಪು ಬಣ್ಣದಲ್ಲಿ ಗುರುತಿಸಲಾದ ಪರೀಕ್ಷೆಗಳು ಪ್ರಮಾಣಿತ ಪಟ್ಟಿಯಲ್ಲಿ ಸಿಗಲಿಲ್ಲ. ಅವುಗಳನ್ನು × ನಿಂದ ತೆಗೆದುಹಾಕಿ ಅಥವಾ ಪ್ರಮಾಣಿತ ಪರೀಕ್ಷೆಯನ್ನು ಆಯ್ಕೆ ಮಾಡಿ — ಅಥವಾ ಉಳಿದ ಪರೀಕ್ಷೆಗಳನ್ನು ಉಳಿಸಿ, ನಂತರ ಇವುಗಳ ಬಗ್ಗೆ ನಿರ್ಧರಿಸಿ.",
+  "nonstandard.dialog.title": "ಕೆಲವು ಪರೀಕ್ಷೆಗಳು ಪ್ರಮಾಣಿತ ಪಟ್ಟಿಯಲ್ಲಿಲ್ಲ",
+  "nonstandard.dialog.body": "ಈ ಪರೀಕ್ಷೆಗಳು ಪ್ರಮಾಣಿತ ಪರೀಕ್ಷೆಗಳಲ್ಲಿ ಸಿಗಲಿಲ್ಲ: {names}. ಉಳಿದ ಪರೀಕ್ಷೆಗಳನ್ನು ಈಗ ಉಳಿಸಬಹುದು. {names} ಅನ್ನು ಬರೆದಂತೆ ಸೇರಿಸಬೇಕೇ (ಉಲ್ಲೇಖ ವ್ಯಾಪ್ತಿ ಇಲ್ಲದಿದ್ದರೆ “-”), ಅಥವಾ ಆ ಪರೀಕ್ಷೆಗಳನ್ನು ಮಾತ್ರ ಬಿಡಬೇಕೇ?",
+  "nonstandard.addAnyway": "ಹಾಗೆಯೇ ಸೇರಿಸಿ",
+  "nonstandard.skip": "ಈ ಪರೀಕ್ಷೆಗಳನ್ನು ಬಿಡಿ",
+  "nonstandard.only": "ಇಲ್ಲಿನ ಎಲ್ಲಾ ಫಲಿತಾಂಶಗಳು ಪ್ರಮಾಣಿತವಲ್ಲದವು, ಆದ್ದರಿಂದ ಬಿಟ್ಟರೆ ಉಳಿಸಲು ಏನೂ ಇರುವುದಿಲ್ಲ.",
 
   // ── OCR ──
   "ocr.title": "ಫೋಟೋ ಮೂಲಕ ಸೇರಿಸಿ",

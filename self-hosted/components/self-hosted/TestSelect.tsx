@@ -24,6 +24,10 @@ type TestSelectProps = {
   clearAria?: string;
   /** Called with the picked catalog entry, or null when the selection is cleared. */
   onChange: (test: CatalogTest | null) => void;
+  /** Mirrors unpicked typed text so parents can detect non-standard tests. */
+  onQueryChange?: (query: string) => void;
+  /** Red-highlight the input (typed/OCR name not in the standard catalog). */
+  invalid?: boolean;
 };
 
 const MAX_SUGGESTIONS = 8;
@@ -38,6 +42,8 @@ export function TestSelect({
   changeAria,
   clearAria,
   onChange,
+  onQueryChange,
+  invalid = false,
 }: TestSelectProps) {
   const listboxId = useId();
 
@@ -61,6 +67,7 @@ export function TestSelect({
 
   function clear() {
     onChange(null);
+    onQueryChange?.("");
     setQuery("");
     setOpen(false);
     setActiveIndex(-1);
@@ -108,8 +115,9 @@ export function TestSelect({
         setActiveIndex(-1);
       }
     }}>
-      <div className="field">
+      <div className={invalid ? "field field--invalid" : "field"}>
         <input
+          aria-invalid={invalid || undefined}
           role="combobox"
           aria-expanded={open}
           aria-controls={listboxId}
@@ -118,7 +126,7 @@ export function TestSelect({
           aria-labelledby={labelledBy}
           placeholder={placeholder}
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setOpen(true); setActiveIndex(-1); }}
+          onChange={(e) => { setQuery(e.target.value); onQueryChange?.(e.target.value); setOpen(true); setActiveIndex(-1); }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
           autoComplete="off"

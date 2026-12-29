@@ -18,6 +18,7 @@
     "db:test": "bash supabase/tests/run-tests.sh",
     "test:unit": "vitest run",
     "test:architecture": "node --test tests/architecture/*.test.mjs",
+    "test:self-hosted-components": "vitest run --config vitest.self-hosted.config.ts",
     "test:all": "npm run typecheck && npm run lint && npm run test:unit && npm run test:architecture && npm test"
   },
   "dependencies": {
