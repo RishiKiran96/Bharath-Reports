@@ -9,6 +9,7 @@ import {
   byId,
   allIds,
   closestCatalog,
+  exactCatalog,
   conditionSynonymsFor,
   CONDITION_SYNONYMS,
 } from "../../lib/data/tests-catalog.ts";
@@ -52,6 +53,17 @@ test("search is case-insensitive and prefix-ranks exact/prefix matches first", (
 
   // "hba1c" exact canonical name match.
   assert.equal(search("hba1c")[0].id, "hba1c");
+});
+
+test("exactCatalog matches only exact catalog names/aliases (OCR auto-confirm gate)", () => {
+  assert.equal(exactCatalog("Hemoglobin")?.id, "hemoglobin");
+  assert.equal(exactCatalog("haemoglobin")?.id, "hemoglobin");
+  assert.equal(exactCatalog("  Hb  ")?.id, "hemoglobin");
+  // Composite or partial lab printings are not exact — never auto-confirmed.
+  assert.equal(exactCatalog("Haemoglobin (Hb)"), undefined);
+  assert.equal(exactCatalog("hemoglob"), undefined);
+  assert.equal(exactCatalog(""), undefined);
+  assert.equal(exactCatalog("Urine Colour"), undefined);
 });
 
 test("closestCatalog returns the top match for OCR-ish free text", () => {

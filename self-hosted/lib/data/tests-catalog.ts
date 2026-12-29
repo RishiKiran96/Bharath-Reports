@@ -283,6 +283,22 @@ export function allIds(): string[] {
   return TEST_CATALOG.map((t) => t.id);
 }
 
+/**
+ * The catalog entry whose name or alias is EXACTLY the query (normalized),
+ * or undefined when nothing matches exactly — or when the exact text is
+ * ambiguous (matches more than one entry). Used to auto-confirm OCR/PDF
+ * results the lab printed verbatim in catalog wording, without ever
+ * guessing a fuzzy/closest match.
+ */
+export function exactCatalog(query: string): CatalogTest | undefined {
+  const q = normalize(query);
+  if (!q) return undefined;
+  const hits = TEST_CATALOG.filter(
+    (t) => normalize(t.name) === q || t.aliases.some((a) => normalize(a) === q),
+  );
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
 /** Find the single closest catalog match for free/OCR text, or undefined. */
 export function closestCatalog(query: string): CatalogTest | undefined {
   return search(query)[0];

@@ -595,7 +595,7 @@ async function run() {
     await page4.close();
 
     // ---- Acceptance 5: OCR draft flow + rejected photo -------------------
-    reportLines.push("A5 start: OCR extract -> unconfirmed draft, block-save, confirm, canonical payload, rejected UI");
+    reportLines.push("A5 start: OCR extract -> draft review, optional catalog pick, canonical payload, rejected UI");
     const ctx5 = scenario({ authed: true, self: SELF, reports: [], extract: "report" });
     const page5 = await browser.newPage({ viewport: { width: 1280, height: 1200 } });
     const p5 = watch(page5, ctx5);
@@ -614,9 +614,8 @@ async function run() {
 
     await page5.locator("article.draft-card").waitFor({ state: "visible" });
     await page5.getByText("Review report", { exact: true }).waitFor({ state: "visible" });
-    await page5.getByRole("button", { name: "Save report" }).click();
-    await page5.getByText("Pick a test from the list for every result before saving.").waitFor({ state: "visible" });
-    assert(ctx5.counters.create === 0, "no save before catalog choice");
+    // "Haemoglobin (Hb)" is not an exact catalog name, so it starts unpicked
+    // (and could be saved verbatim); picking Hemoglobin canonicalizes it.
     await screenshot(page5, "r6-05-ocr-draft-unconfirmed");
 
     const draftCombo = page5.locator('input[role="combobox"][placeholder="Pick a test…"]');
