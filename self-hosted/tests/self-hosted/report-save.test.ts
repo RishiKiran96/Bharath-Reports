@@ -287,6 +287,44 @@ test("preview: previewReportTitle matches the saved title for mixed and non-stan
   assert.equal(capped.length, 120);
 });
 
+test("payload (edit): non-standard row without a range keeps the range ABSENT (no '-' injected)", () => {
+  for (const referenceRange of [undefined, ""] as const) {
+    const resolved = resolveReportSave([nonStandard({ referenceRange })], { editing: true });
+    assert.equal(resolved.ok, true);
+    if (!resolved.ok) return;
+    assert.equal("referenceRange" in resolved.results[0], false, String(referenceRange));
+    assert.deepEqual(resolved.results, [{ testName: "Mystery Panel X", value: "7" }]);
+  }
+  // The add path still synthesizes "-" for the same row.
+  const added = resolveReportSave([nonStandard({ referenceRange: undefined })]);
+  assert.equal(added.ok, true);
+  if (!added.ok) return;
+  assert.equal(added.results[0].referenceRange, "-");
+});
+
+test("payload (edit): unchangedStored info — stored rows keep absent range, new/changed rows get '-'", () => {
+  const rows: StoredRow[] = [
+    storedNonStandard(), // storedUnchanged: true, no referenceRange
+    { ...nonStandard({ testName: "Brand New Panel", value: "9" }), storedUnchanged: false },
+  ];
+  const byFlag = resolveReportSave(rows, { editing: true });
+  assert.equal(byFlag.ok, true);
+  if (!byFlag.ok) return;
+  assert.equal("referenceRange" in byFlag.results[0], false);
+  assert.equal(byFlag.results[1].referenceRange, "-");
+
+  const byPredicate = resolveReportSave(rows, {
+    editing: true,
+    unchangedStored: (r: StoredRow) => r.storedUnchanged === true,
+  });
+  assert.equal(byPredicate.ok, true);
+  if (!byPredicate.ok) return;
+  assert.deepEqual(byPredicate.results, [
+    { testName: "Stored Panel X", value: "7" },
+    { testName: "Brand New Panel", value: "9", referenceRange: "-" },
+  ]);
+});
+
 test("payload: editing keeps written names and an explicit title wins", () => {
   const resolved = resolveReportSave(
     [standard({ testName: "Hb", referenceRange: "-" })],

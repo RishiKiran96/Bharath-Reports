@@ -308,8 +308,26 @@ export default function RecordsPage() {
     // anyway arrive with none and are saved as written (range "-" when none
     // given). Unconfirmed rows — empty testId but a name matching a catalog
     // entry — are rejected here as well as in the forms, so no caller can
-    // persist an unpicked catalog name as a non-standard test.
-    const resolved = resolveReportSave(payload.results, { editing: !!editingReport, title: payload.title });
+    // persist an unpicked catalog name as a non-standard test. In edit mode
+    // an unchanged stored row keeps an absent range absent; only rows that
+    // are new/changed since the report was loaded get the "-" fallback.
+    const storedResults = editingReport?.results ?? [];
+    const resolved = resolveReportSave(payload.results, {
+      editing: !!editingReport,
+      title: payload.title,
+      ...(editingReport
+        ? {
+            unchangedStored: (r: ReportPayload["results"][number]) =>
+              storedResults.some(
+                (s) =>
+                  s.testName.trim() === r.testName.trim() &&
+                  s.value.trim() === r.value.trim() &&
+                  (s.unit ?? "").trim() === (r.unit ?? "").trim() &&
+                  (s.referenceRange ?? "").trim() === (r.referenceRange ?? "").trim(),
+              ),
+          }
+        : {}),
+    });
     if (!resolved.ok) {
       setReportError(t("error.pickTests"));
       return;

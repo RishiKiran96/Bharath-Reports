@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { AddReportForm, type ReportPayload } from "@/components/self-hosted/AddReportForm";
+import { resolveReportSave } from "@/components/self-hosted/report-save";
 import { OcrCard, type OcrDraft } from "@/components/self-hosted/OcrCard";
 import { TestSelect } from "@/components/self-hosted/TestSelect";
 import { dateIso } from "@/components/self-hosted/format";
@@ -295,6 +296,35 @@ describe("AddReportForm edit mode non-standard flow", () => {
       testName: "Mystery Panel X",
       value: "7",
     });
+  });
+
+  it("edit flow: unchanged stored non-standard row lacking a range stays range-less through the records-page resolution", async () => {
+    const user = userEvent.setup();
+    const onSubmit = renderEditForm();
+
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const payload = onSubmit.mock.calls[0][0];
+    // Records-page resolution, exactly as records-view calls it in edit
+    // mode (with the stored report as the unchanged-row source).
+    const resolved = resolveReportSave(payload.results, {
+      editing: true,
+      title: payload.title,
+      unchangedStored: (r) =>
+        EDIT_INITIAL.results.some(
+          (s) =>
+            s.testName === r.testName &&
+            s.value === r.value &&
+            ("unit" in s ? s.unit : undefined) === r.unit &&
+            ("referenceRange" in s ? s.referenceRange : undefined) === r.referenceRange,
+        ),
+    });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    const stored = resolved.results.find((r) => r.testName === "Mystery Panel X")!;
+    // The absent stored range must NOT be rewritten to "-" on save.
+    expect("referenceRange" in stored).toBe(false);
+    expect(stored).toEqual({ testName: "Mystery Panel X", value: "7" });
   });
 
   it("newly added non-standard row in edit mode opens the dialog; Cancel keeps editing, Add anyway submits", async () => {

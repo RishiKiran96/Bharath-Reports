@@ -17,7 +17,10 @@
 //   but was never deliberately picked) are rejected.
 // - At the records-page submission boundary the same partitioning applies:
 //   unconfirmed rows are rejected, while explicitly non-standard rows are
-//   accepted as written with reference range "-" when none was given.
+//   accepted as written with reference range "-" when none was given —
+//   except in edit mode, where an absent range on an unchanged stored
+//   row stays absent (never rewritten to "-"); the "-" fallback there
+//   applies only to newly added/changed non-standard rows.
 
 import {
   byId,
@@ -32,6 +35,13 @@ export type SaveableRow = {
   value: string;
   unit?: string;
   referenceRange?: string;
+  /**
+   * Optional caller-supplied marker (edit flows): true when this row was
+   * already stored exactly as written. `resolveReportSave` uses it (when
+   * no `unchangedStored` predicate is given) to tell an untouched stored
+   * row from a newly added/changed one.
+   */
+  storedUnchanged?: boolean;
 };
 
 export type SavePlanError = "pickTests" | "emptyValue" | "deviceUnit" | "tooLong";
@@ -195,11 +205,21 @@ export type ResolvedReportSave =
  * every row is a valid catalog pick, and name-derived titles otherwise
  * (editing keeps this too). Result names are canonicalized from the catalog
  * except in edit mode, where the written names are preserved. Non-standard
- * rows without a reference range get "-".
+ * rows without a reference range get "-" — except in edit mode: there an
+ * absent range is preserved as absent for unchanged stored rows (and,
+ * when the caller supplies no unchanged/changed information at all, for
+ * every row — editing must never silently rewrite a stored field).
+ * Callers that know which rows are new/changed in edit mode pass
+ * `unchangedStored` (or mark rows `storedUnchanged`); only rows that are
+ * NOT unchanged stored rows then get the "-" fallback.
  */
 export function resolveReportSave<T extends SaveableRow>(
   results: T[],
-  opts: { editing?: boolean; title?: string } = {},
+  opts: {
+    editing?: boolean;
+    title?: string;
+    unchangedStored?: (row: T) => boolean;
+  } = {},
 ): ResolvedReportSave {
   const editing = !!opts.editing;
   if (
@@ -221,6 +241,15 @@ export function resolveReportSave<T extends SaveableRow>(
       ? deriveReportTitle(mappedNames)
       : deriveReportTitleForTests(results.map((r) => r.testId)));
   const title = rawTitle.slice(0, MAX_REPORT_TITLE_LENGTH);
+  // Whether a range-less non-standard row gets the "-" fallback. Add/OCR
+  // paths always do; edit mode does only for rows known to be new/changed
+  // (unchanged stored rows keep their absent range exactly as stored).
+  const shouldSynthesizeRange = (r: T): boolean => {
+    if (!editing) return true;
+    if (opts.unchangedStored) return !opts.unchangedStored(r);
+    if (typeof r.storedUnchanged === "boolean") return !r.storedUnchanged;
+    return false;
+  };
   return {
     ok: true,
     title,
@@ -232,7 +261,7 @@ export function resolveReportSave<T extends SaveableRow>(
         ...(r.unit?.trim() ? { unit: r.unit.trim() } : {}),
         ...(r.referenceRange?.trim()
           ? { referenceRange: r.referenceRange.trim() }
-          : canonical
+          : canonical || !shouldSynthesizeRange(r)
             ? {}
             : { referenceRange: "-" }),
       };
