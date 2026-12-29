@@ -255,6 +255,16 @@ test("OCR reads files automatically on selection and shows the PDF limit", () =>
   assert.ok(strings.includes("50 pages"), "PDF limit copy must state 50 pages");
 });
 
+test("OCR proxy timeout covers the bounded parser plus model request", () => {
+  const proxy = readFileSync(join("ops", "self-hosted", "nginx-proxy-common.conf"), "utf8");
+  const match = proxy.match(/proxy_read_timeout\s+(\d+)s;/);
+  assert.ok(match, "nginx proxy template must set proxy_read_timeout");
+  // Worst-case OCR request: 30s bounded PDF parse + 45s upstream model call.
+  // The proxy timeout must exceed that sum or nginx cuts off slow multipage
+  // PDFs that the API would otherwise still be processing.
+  assert.ok(Number(match[1]) >= 90, `proxy_read_timeout ${match[1]}s must cover 30s parse + 45s model`);
+});
+
 test("OCR cleanup invalidates the run and gates post-unmount saves (source regression)", () => {
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
   // Cleanup aborts the run AND bumps the run id, so a stale onReadQueue

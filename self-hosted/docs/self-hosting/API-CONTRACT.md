@@ -82,7 +82,7 @@ memory, then discarded when the reply is sent — no disk writes, no DB rows for
 extracted values, and every response carries `X-Ocr-Image-Storage: none`. The client later saves
 returned fields through the existing report endpoints.
 
-Limits and behavior: route bodyLimit ~6 MB override; invalid base64/size 400; declared
+Limits and behavior: route bodyLimit 36 MiB override; invalid base64/size 400; declared
 `mimeType` not matching actual magic bytes 415 `bad_media_type`. Durable rate buckets (429 with
 `Retry-After` seconds): per-user 30/hour, per-IP 60/hour, per-user 150/day. Config:
 `OPENCODE_GO_BASE_URL`, `OPENCODE_GO_API_KEY` (unset key -> 503 `ocr_unavailable`),
