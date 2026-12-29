@@ -3,6 +3,8 @@
 // OcrCard draft save, and TestSelect interaction. Runs under vitest+jsdom
 // with the dedicated root config (`npm run test:self-hosted-components`);
 // the "@" alias resolves to self-hosted/ there.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
@@ -132,6 +134,105 @@ describe("AddReportForm non-standard flow", () => {
     expect(await screen.findByText(PICK_TESTS_ERROR)).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("AddReportForm title preview and name length", () => {
+  it("mixed standard + non-standard preview equals the saved title 'Hemoglobin + 1 more'", async () => {
+    const user = userEvent.setup();
+    const onSubmit = await renderFormWithStandardAndNonStandard(user, { nonStandardValue: "7" });
+
+    const preview = screen.getByText(/Will be saved as:/);
+    expect(preview).toHaveTextContent("Hemoglobin + 1 more");
+
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual([
+      "Hemoglobin",
+      "Mystery Panel X",
+    ]);
+  });
+
+  it("non-standard-only report renders a preview equal to the saved test name", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn<(payload: ReportPayload) => void>();
+    render(<AddReportForm busy={false} onSubmit={onSubmit} onCancel={vi.fn()} />);
+
+    const combobox = screen.getByRole("combobox");
+    await user.click(combobox);
+    await user.type(combobox, "Mystery Panel X");
+    await user.type(screen.getByLabelText("Value for Mystery Panel X"), "7");
+
+    expect(screen.getByText(/Will be saved as:/)).toHaveTextContent("Mystery Panel X");
+
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].results[0].testName).toBe("Mystery Panel X");
+  });
+
+  it("typing >120 chars into the test name truncates at 120 (add mode) and the payload stays within the cap", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn<(payload: ReportPayload) => void>();
+    render(<AddReportForm busy={false} onSubmit={onSubmit} onCancel={vi.fn()} />);
+
+    const combobox = screen.getByRole("combobox");
+    await user.click(combobox);
+    await user.type(combobox, "Y".repeat(130));
+    expect(combobox).toHaveValue("Y".repeat(120));
+    await user.type(screen.getByLabelText(`Value for ${"Y".repeat(120)}`), "7");
+
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const name = onSubmit.mock.calls[0][0].results[0].testName;
+    expect(name).toHaveLength(120);
+  });
+
+  it("typing >120 chars into a new row truncates at 120 (edit mode)", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn<(payload: ReportPayload) => void>();
+    render(
+      <AddReportForm
+        busy={false}
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+        initial={{ reportDate: dateIso(0), results: [{ testName: "Hemoglobin", value: "13.5" }] }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Add result row" }));
+    const comboboxes = screen.getAllByRole("combobox");
+    const input = comboboxes[comboboxes.length - 1];
+    await user.click(input);
+    await user.type(input, "Z".repeat(130));
+    expect(input).toHaveValue("Z".repeat(120));
+
+    await user.type(screen.getByLabelText(`Value for ${"Z".repeat(120)}`), "9");
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const name = onSubmit.mock.calls[0][0].results.at(-1)!.testName;
+    expect(name).toHaveLength(120);
+  });
+
+  it("the invalid-field input rule wins over the plain .field input rule (specificity and order)", () => {
+    const candidates = [
+      join(process.cwd(), "self-hosted/app/globals.css"),
+      join(process.cwd(), "app/globals.css"),
+    ];
+    const cssPath = candidates.find((p) => existsSync(p));
+    expect(cssPath, `globals.css found under ${process.cwd()}`).toBeDefined();
+    const css = readFileSync(cssPath!, "utf8");
+    const plain = css.indexOf(".field input {");
+    const invalid = css.indexOf(".field.field--invalid input {");
+    expect(plain).toBeGreaterThan(-1);
+    expect(invalid).toBeGreaterThan(plain);
+    expect(css.slice(invalid, invalid + 120)).toContain("color: var(--color-accent)");
   });
 });
 

@@ -380,7 +380,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       ? t("ocr.error.emptyValue")
       : reason === "deviceUnit"
         ? t("ocr.error.deviceUnit")
-        : t("error.pickTests");
+        : reason === "tooLong"
+          ? t("error.tooLong")
+          : t("error.pickTests");
   }
 
   async function saveDraft(id: string) {

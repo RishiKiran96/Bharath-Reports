@@ -11,9 +11,9 @@
 // State is local; the parent submits via onSubmit(payload) (POST or PUT).
 
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { TEST_CATALOG, exactCatalogTest, isNonStandardTest, isSanityWarning, partitionResults, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { TEST_CATALOG, exactCatalogTest, isNonStandardTest, isSanityWarning, partitionResults, type CatalogTest } from "@/lib/data/tests-catalog";
 import { NonStandardTestsDialog } from "./NonStandardTestsDialog";
-import { planNonStandardSave, resolveNonStandardSave } from "./report-save";
+import { planNonStandardSave, previewReportTitle, resolveNonStandardSave, type SavePlanError } from "./report-save";
 import { dateIso } from "./format";
 import { TestSelect } from "./TestSelect";
 import { t } from "@/lib/i18n/strings";
@@ -186,6 +186,14 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     });
   }
 
+  function saveErrorText(reason: SavePlanError): string {
+    return reason === "emptyValue"
+      ? t("ocr.error.emptyValue")
+      : reason === "tooLong"
+        ? t("error.tooLong")
+        : t("error.pickTests");
+  }
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -202,7 +210,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     // as written, and "Skip" keeps them (see report-save.ts).
     const plan = planNonStandardSave(meaningful, editSaveOpts);
     if (plan.kind === "error") {
-      setSaveError(plan.reason === "emptyValue" ? t("ocr.error.emptyValue") : t("error.pickTests"));
+      setSaveError(saveErrorText(plan.reason));
       return;
     }
     if (plan.kind === "dialog") {
@@ -216,14 +224,18 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     const resolution = resolveNonStandardSave(meaningfulRows(), includeNonStandard, editSaveOpts);
     setPendingNonStandard(false);
     if (resolution.kind === "error") {
-      setSaveError(resolution.reason === "emptyValue" ? t("ocr.error.emptyValue") : t("error.pickTests"));
+      setSaveError(saveErrorText(resolution.reason));
       return;
     }
     doSubmit(resolution.rows);
   }
 
-  const titleTests = rows.filter((r) => r.testId).map((r) => r.testId);
-  const willSave = titleTests.length > 0 ? deriveReportTitleForTests(titleTests) : "";
+  // Preview is exactly the title resolveReportSave will save for these
+  // rows (mixed / non-standard reports included), or "" while the named
+  // rows are not savable yet.
+  const willSave = initial
+    ? ""
+    : previewReportTitle(rows.filter((r) => r.testId || r.testName.trim()));
   const parts = partitionResults(rows.filter((r) => r.testName.trim() || r.testId));
   // The banner promises an add-anyway/skip decision, so it shows only when
   // such a decision is actually pending (in edit mode: new/changed rows).

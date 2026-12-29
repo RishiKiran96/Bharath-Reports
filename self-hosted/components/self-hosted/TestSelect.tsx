@@ -49,7 +49,7 @@ export function TestSelect({
 
   const selected = value ? byId(value) : undefined;
 
-  const [query, setQuery] = useState(seedQuery.trim());
+  const [query, setQuery] = useState(seedQuery.trim().slice(0, 120));
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
 
@@ -126,6 +126,7 @@ export function TestSelect({
           aria-labelledby={labelledBy}
           placeholder={placeholder}
           value={query}
+          maxLength={120}
           onChange={(e) => { setQuery(e.target.value); onQueryChange?.(e.target.value); setOpen(true); setActiveIndex(-1); }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}

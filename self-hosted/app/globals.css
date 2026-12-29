@@ -143,11 +143,11 @@ img { display: block; max-width: 100%; height: auto; }
 .field:focus-within { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .field--error { border-color: var(--color-accent); }
 .field--invalid { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent); background: var(--color-paper-2); }
-.field--invalid input { color: var(--color-accent); font-weight: 600; }
 .test-nonstandard-note { margin: var(--space-xs) 0 0; font-size: var(--text-xs); line-height: var(--lh-normal); color: var(--color-accent); }
 .test-nonstandard-banner { margin: var(--space-md) 0 0; padding: var(--space-sm) var(--space-md); border: var(--rule-fine) solid var(--color-accent); border-radius: var(--radius-input); color: var(--color-accent); font-size: var(--text-sm); line-height: var(--lh-relaxed); }
 .field__prefix { padding: 0 var(--space-md); border-right: 1px solid var(--color-rule); color: var(--color-neutral); font-weight: 700; }
 .field input { flex: 1; min-width: 0; height: 50px; border: 0; background: transparent; padding: 0 var(--space-md); font-size: var(--text-base); color: var(--color-ink); outline: none; }
+.field.field--invalid input { color: var(--color-accent); font-weight: 600; }
 .field input::placeholder { color: var(--color-muted); }
 .field__hint { margin: var(--space-sm) 0 var(--space-md); font-size: var(--text-xs); line-height: var(--lh-normal); color: var(--color-neutral); min-height: 1lh; }
 .field__hint--error { color: var(--color-accent); }

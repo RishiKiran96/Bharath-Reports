@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   planNonStandardSave,
+  previewReportTitle,
   resolveNonStandardSave,
   resolveReportSave,
   type SaveableRow,
@@ -247,6 +248,43 @@ test("payload: all-standard report keeps the panel-aware title and canonical nam
   if (!resolved.ok) return;
   assert.equal(resolved.title, "Complete Blood Count (CBC)");
   assert.deepEqual(resolved.results.map((r) => r.testName), ["Hemoglobin", "Hematocrit"]);
+});
+
+test("boundary: a >120-char testName (or overlong value/unit/range) is REJECTED before the API", () => {
+  const long = "X".repeat(121);
+  assert.equal(resolveReportSave([nonStandard({ testName: long })]).ok, false);
+  assert.equal(resolveReportSave([standard({ value: long })]).ok, false);
+  assert.equal(resolveReportSave([nonStandard({ unit: "u".repeat(41) })]).ok, false);
+  assert.equal(resolveReportSave([nonStandard({ referenceRange: long })]).ok, false);
+  // Exactly at the cap is fine.
+  assert.equal(resolveReportSave([nonStandard({ testName: "X".repeat(120) })]).ok, true);
+});
+
+test("plan/resolve: an overlong non-standard row still opens the dialog; Add anyway is tooLong, Skip saves the standard row", () => {
+  const rows = [standard(), nonStandard({ testName: "X".repeat(121) })];
+  assert.equal(planNonStandardSave(rows).kind, "dialog");
+  const added = resolveNonStandardSave(rows, true);
+  assert.equal(added.kind, "error");
+  if (added.kind === "error") assert.equal(added.reason, "tooLong");
+  const skipped = resolveNonStandardSave(rows, false);
+  assert.equal(skipped.kind, "submit");
+  if (skipped.kind === "submit") assert.deepEqual(skipped.rows, [rows[0]]);
+});
+
+test("preview: previewReportTitle matches the saved title for mixed and non-standard-only reports", () => {
+  const mixed = [standard(), nonStandard()];
+  assert.equal(previewReportTitle(mixed), "Hemoglobin + 1 more");
+  const resolvedMixed = resolveReportSave(mixed);
+  assert.equal(resolvedMixed.ok && resolvedMixed.title, "Hemoglobin + 1 more");
+  assert.equal(previewReportTitle([nonStandard()]), "Mystery Panel X");
+  const resolvedOnly = resolveReportSave([nonStandard()]);
+  assert.equal(resolvedOnly.ok && resolvedOnly.title, "Mystery Panel X");
+  // Unconfirmed / blank rows are not savable yet: no preview.
+  assert.equal(previewReportTitle([{ testId: "", testName: "Hemoglobin", value: "1" }]), "");
+  assert.equal(previewReportTitle([standard({ testName: "" })]), "");
+  // Derived titles are capped at 120 chars, preview identical to saved.
+  const capped = previewReportTitle([nonStandard({ testName: "X".repeat(120) }), nonStandard()]);
+  assert.equal(capped.length, 120);
 });
 
 test("payload: editing keeps written names and an explicit title wins", () => {

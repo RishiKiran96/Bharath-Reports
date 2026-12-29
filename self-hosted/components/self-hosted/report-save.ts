@@ -34,7 +34,25 @@ export type SaveableRow = {
   referenceRange?: string;
 };
 
-export type SavePlanError = "pickTests" | "emptyValue" | "deviceUnit";
+export type SavePlanError = "pickTests" | "emptyValue" | "deviceUnit" | "tooLong";
+
+/** Field length caps — mirror the API result schema (testName/value/range
+ *  120, unit 40, title 120) so overlong rows fail here with a clear message
+ *  instead of a generic API save error. */
+export const MAX_TEST_NAME_LENGTH = 120;
+export const MAX_VALUE_LENGTH = 120;
+export const MAX_UNIT_LENGTH = 40;
+export const MAX_REFERENCE_RANGE_LENGTH = 120;
+export const MAX_REPORT_TITLE_LENGTH = 120;
+
+function rowTooLong(r: SaveableRow): boolean {
+  return (
+    r.testName.trim().length > MAX_TEST_NAME_LENGTH ||
+    r.value.trim().length > MAX_VALUE_LENGTH ||
+    (r.unit?.trim().length ?? 0) > MAX_UNIT_LENGTH ||
+    (r.referenceRange?.trim().length ?? 0) > MAX_REFERENCE_RANGE_LENGTH
+  );
+}
 
 export type SavePlan<T extends SaveableRow> =
   | { kind: "error"; reason: SavePlanError }
@@ -94,6 +112,9 @@ export function planNonStandardSave<T extends SaveableRow>(
   if (opts.requireUnit && kept.some((r) => !r.unit?.trim())) {
     return { kind: "error", reason: "deviceUnit" };
   }
+  if (kept.some(rowTooLong)) {
+    return { kind: "error", reason: "tooLong" };
+  }
   if (pendingNonStandard.length > 0) {
     return { kind: "dialog", standard: kept, nonStandard: pendingNonStandard };
   }
@@ -123,6 +144,9 @@ export function resolveNonStandardSave<T extends SaveableRow>(
     if (kept.length === 0 || kept.some((r) => !r.testName.trim())) {
       return { kind: "error", reason: "pickTests" };
     }
+    if (kept.some(rowTooLong)) {
+      return { kind: "error", reason: "tooLong" };
+    }
     return { kind: "submit", rows: kept };
   }
   if (
@@ -137,6 +161,9 @@ export function resolveNonStandardSave<T extends SaveableRow>(
   }
   if (opts.requireUnit && rows.some((r) => !r.unit?.trim())) {
     return { kind: "error", reason: "deviceUnit" };
+  }
+  if (rows.some(rowTooLong)) {
+    return { kind: "error", reason: "tooLong" };
   }
   return { kind: "submit", rows };
 }
@@ -157,7 +184,8 @@ export type ResolvedReportSave =
  * (title + per-result name/range) in one place for both the typed-report and
  * OCR-draft save paths.
  *
- * Rejects: no results, blank names, unknown non-empty testIds, and
+ * Rejects: no results, blank names, unknown non-empty testIds, overlong
+ * fields (testName/value/referenceRange over 120 chars, unit over 40), and
  * unconfirmed rows (empty testId whose name exactly matches a catalog entry
  * — those must be deliberately picked, never silently persisted as
  * non-standard tests). Explicitly non-standard rows (empty testId, name with
@@ -178,6 +206,7 @@ export function resolveReportSave<T extends SaveableRow>(
     results.length === 0 ||
     results.some((r) => !r.testName.trim()) ||
     results.some((r) => r.testId !== "" && !byId(r.testId)) ||
+    results.some(rowTooLong) ||
     partitionResults(results).unconfirmed.length > 0
   ) {
     return { ok: false };
@@ -186,11 +215,12 @@ export function resolveReportSave<T extends SaveableRow>(
   const mappedNames = results.map((r) => ({
     testName: editing ? r.testName : (byId(r.testId)?.name ?? r.testName),
   }));
-  const title =
+  const rawTitle =
     opts.title?.trim() ||
     (editing || !allStandard
       ? deriveReportTitle(mappedNames)
       : deriveReportTitleForTests(results.map((r) => r.testId)));
+  const title = rawTitle.slice(0, MAX_REPORT_TITLE_LENGTH);
   return {
     ok: true,
     title,
@@ -208,4 +238,16 @@ export function resolveReportSave<T extends SaveableRow>(
       };
     }),
   };
+}
+
+/**
+ * Title preview for the add-report form: exactly the title
+ * `resolveReportSave` would save for these rows (panel-aware for
+ * all-standard reports, name-derived otherwise, capped at 120 chars).
+ * Returns "" when the rows are not savable yet (blank, unconfirmed,
+ * unknown or overlong), so the form shows no preview then.
+ */
+export function previewReportTitle<T extends SaveableRow>(results: T[]): string {
+  const resolved = resolveReportSave(results);
+  return resolved.ok ? resolved.title : "";
 }
