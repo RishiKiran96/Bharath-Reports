@@ -265,6 +265,44 @@ test("OCR proxy timeout covers the bounded parser plus model request", () => {
   assert.ok(Number(match[1]) >= 90, `proxy_read_timeout ${match[1]}s must cover 30s parse + 45s model`);
 });
 
+test("OCR PDF limits agree across client, schema, body limit and nginx templates", () => {
+  // A multipage PDF must survive EVERY layer: raising only one cap still
+  // fails at the next (client -> nginx -> Fastify bodyLimit -> zod schema
+  // -> decoded-byte cap in ocr.ts).
+  const MiB = 1024 * 1024;
+  const ocrApi = readFileSync(join("api", "src", "ocr.ts"), "utf8");
+  const maxPdf = ocrApi.match(/OCR_MAX_PDF_BYTES = (\d+) \* 1024 \* 1024/);
+  assert.ok(maxPdf, "ocr.ts must define OCR_MAX_PDF_BYTES");
+  const pdfBytes = Number(maxPdf[1]) * MiB;
+  assert.equal(pdfBytes, 25 * MiB, "server PDF cap must be 25 MiB");
+  assert.match(ocrApi, /OCR_MAX_PDF_PAGES = 50/, "server page cap must be 50");
+  assert.match(ocrApi, /OCR_PDF_TEXT_LIMIT = 24000/, "server text cap must be 24000 chars");
+
+  const ocrCard = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
+  assert.ok(ocrCard.includes(`PDF_MAX_BYTES = ${pdfBytes / MiB} * 1024 * 1024`), "client PDF cap must mirror the server cap");
+
+  const schemas = readFileSync(join("api", "src", "schemas.ts"), "utf8");
+  const schemaMax = schemas.match(/imageBase64: z\.string\(\)\.min\(1\)\.max\(([\d_]+)\)/);
+  assert.ok(schemaMax, "schemas.ts must cap imageBase64 length");
+  const schemaChars = Number(schemaMax[1].replaceAll("_", ""));
+  // base64 of a max-size PDF must fit the schema...
+  assert.ok(schemaChars >= Math.ceil(pdfBytes / 3) * 4, "schema must fit base64 of a 25 MiB PDF");
+
+  const appTs = readFileSync(join("api", "src", "app.ts"), "utf8");
+  const bodyLimit = appTs.match(/OCR_BODY_LIMIT = (\d+) \* 1024 \* 1024/);
+  assert.ok(bodyLimit, "app.ts must define OCR_BODY_LIMIT");
+  const bodyBytes = Number(bodyLimit[1]) * MiB;
+  // ...the JSON body (schema-sized base64 plus envelope) must fit bodyLimit...
+  assert.ok(bodyBytes > schemaChars, "bodyLimit must exceed the schema cap plus JSON envelope");
+  // ...and every nginx template must admit at least that body.
+  for (const tpl of ["nginx-bharathreports-snippet.conf", "nginx-staging-localhost.conf"]) {
+    const conf = readFileSync(join("ops", "self-hosted", tpl), "utf8");
+    const m = conf.match(/location = \/api\/v1\/ocr\/extract \{[^}]*client_max_body_size (\d+)m;/s);
+    assert.ok(m, `${tpl} must set a client_max_body_size for OCR`);
+    assert.ok(Number(m[1]) * MiB >= bodyBytes, `${tpl} OCR body limit must cover the API bodyLimit`);
+  }
+});
+
 test("OCR cleanup invalidates the run and gates post-unmount saves (source regression)", () => {
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
   // Cleanup aborts the run AND bumps the run id, so a stale onReadQueue

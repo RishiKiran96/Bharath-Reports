@@ -8,7 +8,7 @@ import { createPglitePool, type DbPool } from '../src/db.js';
 import { buildApp } from '../src/app.js';
 import { CaptureGateway } from '../src/gateway.js';
 import { extractPdfText, looksMedical, OcrInputError, parseModelReply, type OcrExtractRequest, type OcrGateway, OcrUpstreamError } from '../src/ocr.js';
-import { makePdf } from './pdf-fixture.js';
+import { makePdf, makeMultiPagePdf } from './pdf-fixture.js';
 
 const ORIGIN = 'http://127.0.0.1:3101';
 const PEPPER = 'test-pepper-abcdefghijklmnopqrstuvwxyz123456';
@@ -484,6 +484,47 @@ describe('ocr extract endpoint', () => {
     it('PDF longer than the bounded structuring limit -> 422 pdf_too_long (no silent truncation)', async () => {
       const { cookie } = await authed();
       const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(makePdf('Haemoglobin '.repeat(2500), MIN)) });
+      expect(r.statusCode).toBe(422);
+      expect(r.json().error.code).toBe('pdf_too_long');
+      expect(ocr.calls.length).toBe(0);
+    });
+
+    it('PDF text above the old 6000-char cap but within 24000 is structured (not 422)', async () => {
+      const { cookie } = await authed();
+      ocr.reply = JSON.stringify({ kind: 'report', title: 'Complete Blood Count', reportDate: '2026-08-01', labName: 'City Diagnostics', results: [{ testName: 'Haemoglobin', value: '13.2', unit: 'g/dL', referenceRange: '13.0-17.0' }] });
+      const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(makePdf('Haemoglobin '.repeat(1000), MIN)) });
+      expect(r.statusCode).toBe(200);
+      expect(r.json().rejected).toBe(false);
+      expect(ocr.calls.length).toBe(1);
+      const sent = (ocr.calls[0].text ?? '').length;
+      expect(sent).toBeGreaterThan(6000);
+      expect(sent).toBeLessThanOrEqual(24000);
+    });
+
+    it('PDF above the old 10MiB cap but within 25MiB is accepted', async () => {
+      const { cookie } = await authed();
+      ocr.reply = JSON.stringify({ kind: 'report', title: 'Complete Blood Count', reportDate: '2026-08-01', labName: 'City Diagnostics', results: [{ testName: 'Haemoglobin', value: '13.2', unit: 'g/dL', referenceRange: '13.0-17.0' }] });
+      const pdf = makePdf('Patient Name sample Complete Blood Count Haemoglobin 13.2 g/dL', 11 * 1024 * 1024);
+      expect(pdf.length).toBeGreaterThan(10 * 1024 * 1024);
+      expect(pdf.length).toBeLessThanOrEqual(25 * 1024 * 1024);
+      const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(pdf) });
+      expect(r.statusCode).toBe(200);
+      expect(r.json().rejected).toBe(false);
+      expect(ocr.calls.length).toBe(1);
+    });
+
+    it('30-page PDF (above the old 25-page cap, within 50) is accepted', async () => {
+      const { cookie } = await authed();
+      ocr.reply = JSON.stringify({ kind: 'report', title: 'Complete Blood Count', reportDate: '2026-08-01', labName: 'City Diagnostics', results: [{ testName: 'Haemoglobin', value: '13.2', unit: 'g/dL', referenceRange: '13.0-17.0' }] });
+      const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(makeMultiPagePdf('Patient Name sample Complete Blood Count Haemoglobin 13.2 g/dL', 30, MIN)) });
+      expect(r.statusCode).toBe(200);
+      expect(r.json().rejected).toBe(false);
+      expect(ocr.calls.length).toBe(1);
+    });
+
+    it('51-page PDF -> 422 pdf_too_long (above the 50-page cap)', async () => {
+      const { cookie } = await authed();
+      const r = await app.inject({ method: 'POST', url: '/api/v1/ocr/extract', headers: { ...headers(), cookie }, payload: pdfBody(makeMultiPagePdf('Haemoglobin 13.2', 51, MIN)) });
       expect(r.statusCode).toBe(422);
       expect(r.json().error.code).toBe('pdf_too_long');
       expect(ocr.calls.length).toBe(0);
