@@ -266,7 +266,7 @@ test("OCR drafts require deliberate confirmation (no silent fuzzy auto-accept)",
   assert.ok(!ocr.includes("closestCatalog"), "OcrCard must not fuzzy auto-accept catalog matches");
   // Drafts start unconfirmed; catalog-matching names stay blocked until the
   // user picks, while names with no catalog entry are red-highlighted and
-  // resolved via add-anyway-or-skip instead of blocking the whole save.
+  // never added — only approved rows save, instead of blocking the whole save.
   assert.match(ocr, /testId:\s*""/);
   // Save decisions delegate to the shared partition-first helpers, which
   // reject unconfirmed rows — the records page applies the same boundary.
@@ -280,12 +280,13 @@ test("OCR drafts require deliberate confirmation (no silent fuzzy auto-accept)",
   );
   assert.ok(
     addForm.includes("planNonStandardSave") && addForm.includes("resolveNonStandardSave") &&
-      recordsView.includes("resolveReportSave") && saveHelpers.includes("partitionResults(results).unconfirmed.length > 0"),
-    "AddReportForm and the records-page boundary must partition first and reject unconfirmed rows",
+      recordsView.includes("resolveReportSave") && saveHelpers.includes("parts.unconfirmed.length > 0") &&
+      saveHelpers.includes("parts.nonStandard.some"),
+    "AddReportForm and the records-page boundary must partition first and reject unconfirmed and unapproved rows",
   );
   assert.ok(
     ocr.includes("NonStandardTestsDialog") && ocr.includes("isNonStandardTest"),
-    "OcrCard must red-highlight non-standard tests and offer add-anyway-or-skip",
+    "OcrCard must red-highlight non-standard tests and save approved tests only",
   );
   // Lab-provided unit/range survive verbatim (no catalog overwrite).
   assert.ok(ocr.includes("r.unit"), "OcrCard must preserve the lab unit");

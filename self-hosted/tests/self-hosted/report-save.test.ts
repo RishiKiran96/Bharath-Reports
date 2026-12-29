@@ -1,9 +1,9 @@
 // Behavioral tests for the shared report-save decision/payload helpers
 // (components/self-hosted/report-save.ts) — the exact logic AddReportForm,
-// OcrCard and the records page delegate to. Covers the add-anyway / skip
-// flows, unconfirmed-row blocking, device-draft validation, and the
-// submission-boundary payload derivation (title, canonical names, "-"
-// reference range). Runs under Node's built-in test runner.
+// OcrCard and the records page delegate to. Covers the approved-only save
+// flow (unapproved tests are never added), unconfirmed-row blocking,
+// device-draft validation, and the submission-boundary payload derivation
+// (title, canonical names). Runs under Node's built-in test runner.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -79,48 +79,46 @@ test("plan: device drafts do NOT require a unit on non-standard rows yet", () =>
 });
 
 // ---------------------------------------------------------------------------
-// resolveNonStandardSave — the dialog decisions
+// resolveNonStandardSave — confirming the approved-only notice
 // ---------------------------------------------------------------------------
 
-test("resolve skip: submits ONLY the standard rows even when the non-standard value is empty", () => {
+test("resolve: submits ONLY the standard rows even when the non-standard value is empty", () => {
   const rows = [standard(), nonStandard({ value: "" })];
-  const resolution = resolveNonStandardSave(rows, false);
+  const resolution = resolveNonStandardSave(rows);
   assert.equal(resolution.kind, "submit");
   if (resolution.kind !== "submit") return;
   assert.deepEqual(resolution.rows.map((r) => r.testName), ["Hemoglobin"]);
 });
 
-test("resolve skip: with no standard rows left there is nothing to save", () => {
-  const resolution = resolveNonStandardSave([nonStandard()], false);
+test("resolve: with no standard rows left there is nothing to save", () => {
+  const resolution = resolveNonStandardSave([nonStandard()]);
   assert.deepEqual(resolution, { kind: "error", reason: "pickTests" });
 });
 
-test("resolve add-anyway: empty non-standard value is an emptyValue error, nothing submits", () => {
-  const rows = [standard(), nonStandard({ value: "" })];
-  const resolution = resolveNonStandardSave(rows, true);
-  assert.deepEqual(resolution, { kind: "error", reason: "emptyValue" });
-});
-
-test("resolve add-anyway: complete rows submit exactly as written, in order", () => {
+test("resolve: a complete non-standard row is still NEVER added (no add-anyway path)", () => {
   const rows = [nonStandard({ value: "7", unit: "u/L" }), standard()];
-  const resolution = resolveNonStandardSave(rows, true);
-  assert.deepEqual(resolution, { kind: "submit", rows });
+  const resolution = resolveNonStandardSave(rows);
+  assert.equal(resolution.kind, "submit");
+  if (resolution.kind !== "submit") return;
+  assert.deepEqual(resolution.rows, [standard()]);
 });
 
-test("resolve add-anyway: device drafts validate the non-standard unit too", () => {
+test("resolve: device drafts do not require a unit on the rows being left out", () => {
   const rows = [standard(), nonStandard({ unit: "  " })];
-  assert.deepEqual(resolveNonStandardSave(rows, true, { requireUnit: true }), {
+  const resolution = resolveNonStandardSave(rows, { requireUnit: true });
+  assert.equal(resolution.kind, "submit");
+  if (resolution.kind !== "submit") return;
+  assert.deepEqual(resolution.rows, [rows[0]]);
+  // …but a standard row without a unit still blocks the device save.
+  assert.deepEqual(resolveNonStandardSave([standard({ unit: "" }), nonStandard()], { requireUnit: true }), {
     kind: "error",
     reason: "deviceUnit",
   });
-  // …but skipping the same rows still saves the standard device reading.
-  const skipped = resolveNonStandardSave(rows, false, { requireUnit: true });
-  assert.equal(skipped.kind, "submit");
 });
 
-test("resolve add-anyway: unconfirmed catalog names can never sneak in", () => {
+test("resolve: unconfirmed catalog names can never sneak in", () => {
   const rows = [standard(), { testId: "", testName: "Hb", value: "1" }];
-  assert.deepEqual(resolveNonStandardSave(rows, true), { kind: "error", reason: "pickTests" });
+  assert.deepEqual(resolveNonStandardSave(rows), { kind: "error", reason: "pickTests" });
 });
 
 // ---------------------------------------------------------------------------
@@ -151,30 +149,33 @@ test("plan (edit): a newly added non-standard row cannot bypass the dialog", () 
   assert.deepEqual(plan.standard.map((r) => r.testName), ["Hemoglobin", "Stored Panel X"]);
 });
 
-test("resolve skip (edit): drops only the new row, keeps the unchanged stored row", () => {
+test("resolve (edit): drops only the new row, keeps the unchanged stored row", () => {
   const rows: StoredRow[] = [
     standard(),
     storedNonStandard(),
     nonStandard({ testName: "Brand New Panel", value: "" }),
   ];
-  const resolution = resolveNonStandardSave(rows, false, editOpts);
+  const resolution = resolveNonStandardSave(rows, editOpts);
   assert.equal(resolution.kind, "submit");
   if (resolution.kind !== "submit") return;
   assert.deepEqual(resolution.rows.map((r) => r.testName), ["Hemoglobin", "Stored Panel X"]);
 });
 
-test("resolve add-anyway (edit): submits every row exactly as written, in order", () => {
+test("resolve (edit): a complete newly added row is still dropped; only stored + standard submit", () => {
   const rows: StoredRow[] = [
     storedNonStandard(),
     standard(),
     nonStandard({ testName: "Brand New Panel", value: "9" }),
   ];
-  assert.deepEqual(resolveNonStandardSave(rows, true, editOpts), { kind: "submit", rows });
+  const resolution = resolveNonStandardSave(rows, editOpts);
+  assert.equal(resolution.kind, "submit");
+  if (resolution.kind !== "submit") return;
+  assert.deepEqual(resolution.rows.map((r) => r.testName), ["Stored Panel X", "Hemoglobin"]);
 });
 
-test("resolve skip (edit): nothing standard left but a stored row remains saveable", () => {
+test("resolve (edit): nothing standard left but a stored row remains saveable", () => {
   const rows: StoredRow[] = [storedNonStandard(), nonStandard({ testName: "Brand New Panel" })];
-  const resolution = resolveNonStandardSave(rows, false, editOpts);
+  const resolution = resolveNonStandardSave(rows, editOpts);
   assert.equal(resolution.kind, "submit");
   if (resolution.kind !== "submit") return;
   assert.deepEqual(resolution.rows.map((r) => r.testName), ["Stored Panel X"]);
@@ -190,19 +191,13 @@ test("boundary (add path): unconfirmed Hemoglobin / Hb rows are REJECTED", () =>
   }
 });
 
-test("boundary (add path): genuinely non-standard rows are ACCEPTED with range '-'", () => {
-  const resolved = resolveReportSave([nonStandard()]);
-  assert.equal(resolved.ok, true);
-  if (!resolved.ok) return;
-  assert.equal(resolved.title, "Mystery Panel X");
-  assert.deepEqual(resolved.results, [
-    { testName: "Mystery Panel X", value: "7", referenceRange: "-" },
-  ]);
+test("boundary (add path): genuinely non-standard rows are REJECTED (never persisted as free text)", () => {
+  assert.deepEqual(resolveReportSave([nonStandard()]), { ok: false });
+  assert.deepEqual(resolveReportSave([nonStandard({ referenceRange: "1–3" })]), { ok: false });
 });
 
-test("boundary (OCR path): mixed rows apply the same accept/reject rule", () => {
-  const accepted = resolveReportSave([standard(), nonStandard()]);
-  assert.equal(accepted.ok, true);
+test("boundary (OCR path): mixed rows apply the same reject rule", () => {
+  assert.deepEqual(resolveReportSave([standard(), nonStandard()]), { ok: false });
   const rejected = resolveReportSave([standard(), { testId: "", testName: "Hemoglobin", value: "1" }]);
   assert.deepEqual(rejected, { ok: false });
 });
@@ -213,29 +208,11 @@ test("boundary: unknown testIds, blank names and empty lists are rejected", () =
   assert.deepEqual(resolveReportSave([]), { ok: false });
 });
 
-test("payload: mixed report is titled from the written names; '-' only where no range was given", () => {
-  const resolved = resolveReportSave([
-    standard({ referenceRange: "" }),
-    nonStandard({ unit: "u/L" }),
-    nonStandard({ testName: "Custom Panel Y", value: "2", referenceRange: "1–3" }),
-  ]);
+test("payload: standard row without a range gets no invented range (no '-' fallback)", () => {
+  const resolved = resolveReportSave([standard({ referenceRange: "" })]);
   assert.equal(resolved.ok, true);
   if (!resolved.ok) return;
-  assert.equal(resolved.title, "Hemoglobin + 2 more");
-  // Standard row: no invented range (canonical rows omit it), no "-" fallback.
   assert.deepEqual(resolved.results[0], { testName: "Hemoglobin", value: "13.5", unit: "g/dL" });
-  // Non-standard without a range gets "-"; with a range keeps it verbatim.
-  assert.deepEqual(resolved.results[1], {
-    testName: "Mystery Panel X",
-    value: "7",
-    unit: "u/L",
-    referenceRange: "-",
-  });
-  assert.deepEqual(resolved.results[2], {
-    testName: "Custom Panel Y",
-    value: "2",
-    referenceRange: "1–3",
-  });
 });
 
 test("payload: all-standard report keeps the panel-aware title and canonical names", () => {
@@ -254,75 +231,76 @@ test("boundary: a >120-char testName (or overlong value/unit/range) is REJECTED 
   const long = "X".repeat(121);
   assert.equal(resolveReportSave([nonStandard({ testName: long })]).ok, false);
   assert.equal(resolveReportSave([standard({ value: long })]).ok, false);
-  assert.equal(resolveReportSave([nonStandard({ unit: "u".repeat(41) })]).ok, false);
-  assert.equal(resolveReportSave([nonStandard({ referenceRange: long })]).ok, false);
-  // Exactly at the cap is fine.
-  assert.equal(resolveReportSave([nonStandard({ testName: "X".repeat(120) })]).ok, true);
+  assert.equal(resolveReportSave([standard({ unit: "u".repeat(41) })]).ok, false);
+  assert.equal(resolveReportSave([standard({ referenceRange: long })]).ok, false);
+  // Exactly at the cap is fine for an approved row.
+  assert.equal(resolveReportSave([standard({ testName: "X".repeat(120) })]).ok, true);
 });
 
-test("plan/resolve: an overlong non-standard row still opens the dialog; Add anyway is tooLong, Skip saves the standard row", () => {
+test("plan/resolve: an overlong non-standard row still opens the notice; confirming saves the standard row", () => {
   const rows = [standard(), nonStandard({ testName: "X".repeat(121) })];
   assert.equal(planNonStandardSave(rows).kind, "dialog");
-  const added = resolveNonStandardSave(rows, true);
-  assert.equal(added.kind, "error");
-  if (added.kind === "error") assert.equal(added.reason, "tooLong");
-  const skipped = resolveNonStandardSave(rows, false);
-  assert.equal(skipped.kind, "submit");
-  if (skipped.kind === "submit") assert.deepEqual(skipped.rows, [rows[0]]);
+  const resolution = resolveNonStandardSave(rows);
+  assert.equal(resolution.kind, "submit");
+  if (resolution.kind === "submit") assert.deepEqual(resolution.rows, [rows[0]]);
 });
 
-test("preview: previewReportTitle matches the saved title for mixed and non-standard-only reports", () => {
+test("preview: previewReportTitle is the APPROVED-only title (mixed and non-standard-only reports)", () => {
   const mixed = [standard(), nonStandard()];
-  assert.equal(previewReportTitle(mixed), "Hemoglobin + 1 more");
-  const resolvedMixed = resolveReportSave(mixed);
-  assert.equal(resolvedMixed.ok && resolvedMixed.title, "Hemoglobin + 1 more");
-  assert.equal(previewReportTitle([nonStandard()]), "Mystery Panel X");
-  const resolvedOnly = resolveReportSave([nonStandard()]);
-  assert.equal(resolvedOnly.ok && resolvedOnly.title, "Mystery Panel X");
+  // Only Hemoglobin is approved, so the preview is its title alone — exactly
+  // what confirming the notice would save.
+  assert.equal(previewReportTitle(mixed), "Hemoglobin");
+  assert.equal(resolveReportSave(mixed).ok, false, "boundary rejects the unapproved row outright");
+  // Nothing approved yet: no preview.
+  assert.equal(previewReportTitle([nonStandard()]), "");
+  assert.equal(resolveReportSave([nonStandard()]).ok, false);
   // Unconfirmed / blank rows are not savable yet: no preview.
   assert.equal(previewReportTitle([{ testId: "", testName: "Hemoglobin", value: "1" }]), "");
   assert.equal(previewReportTitle([standard({ testName: "" })]), "");
-  // Derived titles are capped at 120 chars, preview identical to saved.
-  const capped = previewReportTitle([nonStandard({ testName: "X".repeat(120) }), nonStandard()]);
+  // Derived titles are capped at 120 chars (unchanged stored rows keep the
+  // name-derived title path).
+  const capped = previewReportTitle([
+    { ...nonStandard({ testName: "X".repeat(120) }), storedUnchanged: true },
+    { ...nonStandard(), storedUnchanged: true },
+  ]);
   assert.equal(capped.length, 120);
 });
 
-test("payload (edit): non-standard row without a range keeps the range ABSENT (no '-' injected)", () => {
+test("payload (edit): an unchanged stored non-standard row without a range keeps the range ABSENT (no '-' injected)", () => {
   for (const referenceRange of [undefined, ""] as const) {
-    const resolved = resolveReportSave([nonStandard({ referenceRange })], { editing: true });
+    const stored: StoredRow = { ...nonStandard({ referenceRange }), storedUnchanged: true };
+    const resolved = resolveReportSave([stored], { editing: true });
     assert.equal(resolved.ok, true);
     if (!resolved.ok) return;
     assert.equal("referenceRange" in resolved.results[0], false, String(referenceRange));
     assert.deepEqual(resolved.results, [{ testName: "Mystery Panel X", value: "7" }]);
   }
-  // The add path still synthesizes "-" for the same row.
-  const added = resolveReportSave([nonStandard({ referenceRange: undefined })]);
-  assert.equal(added.ok, true);
-  if (!added.ok) return;
-  assert.equal(added.results[0].referenceRange, "-");
+  // Without unchanged-stored information the same row is unapproved new
+  // content and is rejected, on both the edit and add paths.
+  assert.equal(resolveReportSave([nonStandard({ referenceRange: undefined })], { editing: true }).ok, false);
+  assert.equal(resolveReportSave([nonStandard({ referenceRange: undefined })]).ok, false);
 });
 
-test("payload (edit): unchangedStored info — stored rows keep absent range, new/changed rows get '-'", () => {
+test("payload (edit): unchangedStored info — stored rows keep absent range, new/changed rows are REJECTED", () => {
   const rows: StoredRow[] = [
     storedNonStandard(), // storedUnchanged: true, no referenceRange
     { ...nonStandard({ testName: "Brand New Panel", value: "9" }), storedUnchanged: false },
   ];
-  const byFlag = resolveReportSave(rows, { editing: true });
+  assert.equal(resolveReportSave(rows, { editing: true }).ok, false);
+
+  const storedOnly: StoredRow[] = [storedNonStandard()];
+  const byFlag = resolveReportSave(storedOnly, { editing: true });
   assert.equal(byFlag.ok, true);
   if (!byFlag.ok) return;
   assert.equal("referenceRange" in byFlag.results[0], false);
-  assert.equal(byFlag.results[1].referenceRange, "-");
 
-  const byPredicate = resolveReportSave(rows, {
+  const byPredicate = resolveReportSave(storedOnly, {
     editing: true,
     unchangedStored: (r: StoredRow) => r.storedUnchanged === true,
   });
   assert.equal(byPredicate.ok, true);
   if (!byPredicate.ok) return;
-  assert.deepEqual(byPredicate.results, [
-    { testName: "Stored Panel X", value: "7" },
-    { testName: "Brand New Panel", value: "9", referenceRange: "-" },
-  ]);
+  assert.deepEqual(byPredicate.results, [{ testName: "Stored Panel X", value: "7" }]);
 });
 
 test("payload: editing keeps written names and an explicit title wins", () => {

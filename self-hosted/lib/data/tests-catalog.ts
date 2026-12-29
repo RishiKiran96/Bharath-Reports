@@ -316,7 +316,8 @@ export function isNonStandardTest(testId: string, testName: string): boolean {
 /**
  * Split result rows for saving:
  * - standard:    picked a valid catalog testId.
- * - nonStandard: typed/OCR name with no catalog entry (add-anyway-or-skip).
+ * - nonStandard: typed/OCR name with no catalog entry (red-highlighted;
+ *   never added on save — only the approved standard rows are saved).
  * - unconfirmed: no valid pick and either no name at all, or a name that
  *   exactly matches a catalog entry but was never picked — still needs the
  *   user to pick it from the list before saving.
