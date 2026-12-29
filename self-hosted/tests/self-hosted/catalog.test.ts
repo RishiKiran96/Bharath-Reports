@@ -9,6 +9,9 @@ import {
   byId,
   allIds,
   closestCatalog,
+  exactCatalogTest,
+  isNonStandardTest,
+  partitionResults,
   conditionSynonymsFor,
   CONDITION_SYNONYMS,
 } from "../../lib/data/tests-catalog.ts";
@@ -58,6 +61,37 @@ test("closestCatalog returns the top match for OCR-ish free text", () => {
   assert.equal(closestCatalog("Hgb")?.id, "hemoglobin");
   assert.equal(closestCatalog("Fasting Glucose")?.id, "fbs");
   assert.equal(closestCatalog("T3")?.id, "total_t3");
+});
+
+test("exactCatalogTest matches only exact name/alias hits (case/punctuation-insensitive)", () => {
+  assert.equal(exactCatalogTest("Hemoglobin")?.id, "hemoglobin");
+  assert.equal(exactCatalogTest("  hb ")?.id, "hemoglobin");
+  assert.equal(exactCatalogTest("Haemoglobin")?.id, "hemoglobin");
+  assert.equal(exactCatalogTest("hemoglob"), undefined, "prefix alone is not in the dropdown");
+  assert.equal(exactCatalogTest("Some Made-Up Test"), undefined);
+  assert.equal(exactCatalogTest(""), undefined);
+});
+
+test("isNonStandardTest flags only typed names with no catalog entry", () => {
+  assert.equal(isNonStandardTest("hemoglobin", "Anything"), false, "picked catalog test is standard");
+  assert.equal(isNonStandardTest("", "Hemoglobin"), false, "exact catalog name is standard (needs a pick)");
+  assert.equal(isNonStandardTest("", "Hb"), false, "exact alias is standard (needs a pick)");
+  assert.equal(isNonStandardTest("", ""), false, "blank rows are unconfirmed, not non-standard");
+  assert.equal(isNonStandardTest("", "Mystery Panel X"), true);
+  assert.equal(isNonStandardTest("not-a-real-id", "Mystery Panel X"), true, "invalid id + unknown name");
+});
+
+test("partitionResults splits standard / non-standard / unconfirmed rows", () => {
+  const rows = [
+    { testId: "hemoglobin", testName: "Hemoglobin" },
+    { testId: "", testName: "Hb" },
+    { testId: "", testName: "Mystery Panel X" },
+    { testId: "", testName: "" },
+  ];
+  const parts = partitionResults(rows);
+  assert.deepEqual(parts.standard.map((r) => r.testName), ["Hemoglobin"]);
+  assert.deepEqual(parts.nonStandard.map((r) => r.testName), ["Mystery Panel X"]);
+  assert.deepEqual(parts.unconfirmed.map((r) => r.testName), ["Hb", ""]);
 });
 
 test("device readings have confirmation choices without invented glucose units or ranges", () => {

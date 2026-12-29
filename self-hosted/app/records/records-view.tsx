@@ -302,8 +302,9 @@ export default function RecordsPage() {
     if (!activePerson || reportBusy) return;
     setReportError("");
     setReportSaved(false);
-    // Uniformity: every result must resolve to a catalog testId.
-    if (payload.results.length === 0 || payload.results.some((r) => !r.testName.trim() || (!editingReport && (!r.testId || !byId(r.testId))))) {
+    // Standard results carry a catalog testId; non-standard results the user
+    // chose to add anyway arrive with none and are saved exactly as written.
+    if (payload.results.length === 0 || payload.results.some((r) => !r.testName.trim() || (r.testId !== "" && !byId(r.testId)))) {
       setReportError(t("error.pickTests"));
       return;
     }
@@ -311,7 +312,8 @@ export default function RecordsPage() {
     setReportBusy(true);
     try {
       // Title is derived (panel-aware) from the picked tests — never typed.
-      const title = payload.title || (editingReport ? deriveReportTitle(payload.results) : deriveReportTitleForTests(payload.results.map((r) => r.testId)));
+      // Reports containing a non-standard test are titled from the names.
+      const title = payload.title || (editingReport || payload.results.some((r) => !r.testId || !byId(r.testId)) ? deriveReportTitle(payload.results) : deriveReportTitleForTests(payload.results.map((r) => r.testId)));
       const input = {
         title,
         reportDate: payload.reportDate,
@@ -323,7 +325,8 @@ export default function RecordsPage() {
             testName: editingReport ? r.testName : canonical?.name ?? r.testName,
             value: r.value,
             ...(r.unit ? { unit: r.unit } : {}),
-            ...(r.referenceRange ? { referenceRange: r.referenceRange } : {}),
+            // Added-anyway (non-standard) tests get "-" when no range was given.
+            ...(r.referenceRange?.trim() ? { referenceRange: r.referenceRange.trim() } : canonical ? {} : { referenceRange: "-" }),
           };
         }),
       };
@@ -361,12 +364,16 @@ export default function RecordsPage() {
   // OcrCard keeps the draft and surfaces a friendly message.
   async function saveOcrDraft(draft: OcrDraft) {
     if (!activePerson) throw new Error(t("error.sessionExpired.generic"));
-    // Uniformity: every OCR result must resolve to a catalog testId.
-    if (draft.results.length === 0 || draft.results.some((r) => !r.testId || !byId(r.testId))) {
+    // Standard results carry a catalog testId; non-standard results the user
+    // chose to add anyway arrive with none and are saved exactly as written.
+    if (draft.results.length === 0 || draft.results.some((r) => !r.testName.trim() || (r.testId !== "" && !byId(r.testId)))) {
       throw new Error(t("error.pickTests"));
     }
-    // Panel-aware title derives from canonical test names, never raw OCR text.
-    const title = deriveReportTitleForTests(draft.results.map((r) => r.testId));
+    // Panel-aware title derives from canonical test names when every result
+    // is standard; otherwise it is derived from the written test names.
+    const title = draft.results.every((r) => r.testId && byId(r.testId))
+      ? deriveReportTitleForTests(draft.results.map((r) => r.testId))
+      : deriveReportTitle(draft.results.map((r) => ({ testName: byId(r.testId)?.name ?? r.testName })));
     if(reportBusy||deletingId||transferBusy)throw new Error(t("form.saving"));
     setReportBusy(true);
     const ac = beginOp();
@@ -382,7 +389,8 @@ export default function RecordsPage() {
             testName: canonical?.name ?? r.testName,
             value: r.value,
             ...(r.unit?.trim() ? { unit: r.unit.trim() } : {}),
-            ...(r.referenceRange?.trim() ? { referenceRange: r.referenceRange.trim() } : {}),
+            // Added-anyway (non-standard) tests get "-" when no range was read.
+            ...(r.referenceRange?.trim() ? { referenceRange: r.referenceRange.trim() } : canonical ? {} : { referenceRange: "-" }),
           };
         }),
       }, ac.signal);

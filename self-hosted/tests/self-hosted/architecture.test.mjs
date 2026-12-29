@@ -264,11 +264,17 @@ test("OCR drafts require deliberate confirmation (no silent fuzzy auto-accept)",
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
   // Guessed catalog mappings must not be silently accepted.
   assert.ok(!ocr.includes("closestCatalog"), "OcrCard must not fuzzy auto-accept catalog matches");
-  // Drafts start unconfirmed and saving stays blocked until the user picks.
+  // Drafts start unconfirmed; catalog-matching names stay blocked until the
+  // user picks, while names with no catalog entry are red-highlighted and
+  // resolved via add-anyway-or-skip instead of blocking the whole save.
   assert.match(ocr, /testId:\s*""/);
   assert.ok(
-    ocr.includes("!r.testId"),
-    "OcrCard save must stay blocked until every result has a picked test",
+    ocr.includes("partitionResults") && ocr.includes("unconfirmed.length > 0"),
+    "OcrCard save must stay blocked for unconfirmed (catalog-matching but unpicked) results",
+  );
+  assert.ok(
+    ocr.includes("NonStandardTestsDialog") && ocr.includes("isNonStandardTest"),
+    "OcrCard must red-highlight non-standard tests and offer add-anyway-or-skip",
   );
   // Lab-provided unit/range survive verbatim (no catalog overwrite).
   assert.ok(ocr.includes("r.unit"), "OcrCard must preserve the lab unit");

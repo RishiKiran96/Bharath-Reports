@@ -11,7 +11,8 @@
 // State is local; the parent submits via onSubmit(payload) (POST or PUT).
 
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { TEST_CATALOG, byId, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { TEST_CATALOG, isNonStandardTest, isSanityWarning, partitionResults, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { NonStandardTestsDialog } from "./NonStandardTestsDialog";
 import { dateIso } from "./format";
 import { TestSelect } from "./TestSelect";
 import { t } from "@/lib/i18n/strings";
@@ -102,6 +103,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
   const [labName, setLabName] = useState(() => initial?.labName ?? "");
   const [notes, setNotes] = useState(() => initial?.notes ?? "");
   const [saveError, setSaveError] = useState("");
+  const [pendingNonStandard, setPendingNonStandard] = useState(false);
   const [title, setTitle] = useState(initial?.title ?? "");
 
   const suggestions = useMemo(() => TEST_CATALOG.slice(0, MAX_SUGGESTIONS), []);
@@ -130,28 +132,24 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     setRows((prev) => prev.filter((r) => r.key !== key));
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) || reportDate > dateIso(0) || Number.isNaN(new Date(`${reportDate}T00:00:00`).getTime())) { setSaveError(reportT("dateError")); return; }
+  function meaningfulRows(): EditorRow[] {
     // Fully untouched rows are ignored; everything else must be complete.
-    const meaningful = rows.filter(
+    return rows.filter(
       (r) => r.testId !== "" || r.testName.trim() !== "" || r.value.trim() !== "" || r.unit.trim() !== "" || r.referenceRange.trim() !== "",
     );
-    if (meaningful.length === 0) return;
-    if (meaningful.some((r) => (!initial && (!r.testId || !byId(r.testId))) || !r.testName.trim() || !r.value.trim())) {
-      setSaveError(t("error.pickTests"));
-      return;
-    }
+  }
+
+  function doSubmit(rowsToSave: EditorRow[]) {
+    setPendingNonStandard(false);
     setSaveError("");
     onSubmit({
       ...(initial && title.trim() ? { title: title.trim() } : {}),
       reportDate,
       ...(labName.trim() ? { labName: labName.trim() } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
-      results: meaningful.map((r) => ({
+      results: rowsToSave.map((r) => ({
         testId: r.testId,
-        testName: r.testName,
+        testName: r.testName.trim(),
         value: r.value.trim(),
         ...(r.unit.trim() ? { unit: r.unit.trim() } : {}),
         ...(r.referenceRange.trim() ? { referenceRange: r.referenceRange.trim() } : {}),
@@ -159,9 +157,47 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     });
   }
 
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) || reportDate > dateIso(0) || Number.isNaN(new Date(`${reportDate}T00:00:00`).getTime())) { setSaveError(reportT("dateError")); return; }
+    const meaningful = meaningfulRows();
+    if (meaningful.length === 0) return;
+    if (meaningful.some((r) => !r.testName.trim() || !r.value.trim())) {
+      setSaveError(t("error.pickTests"));
+      return;
+    }
+    const { nonStandard, unconfirmed } = partitionResults(meaningful);
+    // A typed name that exactly matches a catalog entry still needs a pick.
+    // A name with NO catalog entry must not block saving the other rows:
+    // alert and let the user add it anyway (as-is) or skip just that row.
+    // Edit mode keeps its existing behaviour for already-stored rows.
+    if (!initial && unconfirmed.length > 0) {
+      setSaveError(t("error.pickTests"));
+      return;
+    }
+    if (!initial && nonStandard.length > 0) {
+      setPendingNonStandard(true);
+      return;
+    }
+    doSubmit(meaningful);
+  }
+
+  function resolveNonStandard(includeNonStandard: boolean) {
+    const { standard } = partitionResults(meaningfulRows());
+    if (!includeNonStandard && standard.length === 0) {
+      setPendingNonStandard(false);
+      setSaveError(t("error.pickTests"));
+      return;
+    }
+    doSubmit(includeNonStandard ? meaningfulRows() : standard);
+  }
+
   const titleTests = rows.filter((r) => r.testId).map((r) => r.testId);
   const willSave = titleTests.length > 0 ? deriveReportTitleForTests(titleTests) : "";
-  const valid = !busy && reportDate && rows.some((r) => (r.testId || (initial && r.testName.trim())) && r.value.trim());
+  const parts = partitionResults(rows.filter((r) => r.testName.trim() || r.testId));
+  const hasNonStandard = parts.nonStandard.length > 0;
+  const valid = !busy && reportDate && rows.some((r) => (r.testId || r.testName.trim()) && r.value.trim());
 
   return (
     <form className="app-form" onSubmit={handleSubmit} noValidate>
@@ -198,16 +234,22 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
 
       <fieldset className="app-result-fieldset">
         <legend>{t("form.resultsLegend")}</legend>
+        {hasNonStandard && (
+          <p className="test-nonstandard-banner" role="status">{t("nonstandard.banner")}</p>
+        )}
 
         <div className="result-rows">
           {rows.map((row, i) => {
             const sanity = row.testId && row.value.trim() && isSanityWarning(row.testId, row.value, row.unit.trim() || undefined);
+            const nonStandard = isNonStandardTest(row.testId, row.testName);
             const shownName = row.testId ? row.testName : row.testName || t("form.testLabel");
             return (
               <div key={row.key} className="result-row">
                 <div className="result-row__cell result-row__cell--test">
                   <span className="auth-card__label" id={`${listboxId}-label-${row.key}`}>{t("form.testLabel")}</span>
-                  {initial && !row.testId ? <div className="field"><input aria-label={reportT("unknown")} value={row.testName} maxLength={120} onChange={e=>patchRow(row.key,{testName:e.target.value})}/></div> : <TestSelect
+                  {initial && !row.testId ? <div className={nonStandard ? "field field--invalid" : "field"}><input aria-invalid={nonStandard || undefined} aria-label={reportT("unknown")} value={row.testName} maxLength={120} onChange={e=>patchRow(row.key,{testName:e.target.value})}/></div> : <TestSelect
+                    invalid={nonStandard}
+                    onQueryChange={(q) => patchRow(row.key, { testName: q })}
                     value={row.testId}
                     seedQuery={row.testName}
                     suggestions={suggestions}
@@ -221,6 +263,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
                       else patchRow(row.key, { testId: "", testName: "", unit: "", referenceRange: "", unitAuto: false, rangeAuto: false });
                     }}
                   />}
+                  {nonStandard && <p className="test-nonstandard-note" role="status">{t("nonstandard.note")}</p>}
                 </div>
                 <div className="result-row__cell">
                   <label className="auth-card__label" htmlFor={`row-value-${row.key}`}>{t("form.valueLabel")}</label>
@@ -308,6 +351,16 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
         </button>
       </div>
       <p className="auth-card__note">{t("form.syntheticNote")}</p>
+      {pendingNonStandard && (
+        <NonStandardTestsDialog
+          names={partitionResults(meaningfulRows()).nonStandard.map((r) => r.testName.trim())}
+          canSkip={partitionResults(meaningfulRows()).standard.length > 0}
+          busy={busy}
+          onAddAnyway={() => resolveNonStandard(true)}
+          onSkip={() => resolveNonStandard(false)}
+          onCancel={() => setPendingNonStandard(false)}
+        />
+      )}
     </form>
   );
 }

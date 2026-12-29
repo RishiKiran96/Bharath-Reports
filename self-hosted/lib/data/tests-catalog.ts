@@ -288,6 +288,53 @@ export function closestCatalog(query: string): CatalogTest | undefined {
   return search(query)[0];
 }
 
+/**
+ * Exact catalog entry for a typed/OCR name: normalized equality against the
+ * canonical name or any alias. Unlike search(), a merely similar name does
+ * NOT count — "in the dropdown" means an exact name/alias hit.
+ */
+export function exactCatalogTest(query: string): CatalogTest | undefined {
+  const q = normalize(query);
+  if (!q) return undefined;
+  return TEST_CATALOG.find(
+    (t) => normalize(t.name) === q || t.aliases.some((a) => normalize(a) === q),
+  );
+}
+
+/**
+ * True when a result row carries a typed/OCR name that is NOT in the standard
+ * catalog: no valid picked testId and no exact name/alias match. These are
+ * the red-highlighted rows in the edit dialogs; they must not block saving
+ * the other (standard) results.
+ */
+export function isNonStandardTest(testId: string, testName: string): boolean {
+  if (testId && byId(testId)) return false;
+  if (!testName.trim()) return false;
+  return !exactCatalogTest(testName);
+}
+
+/**
+ * Split result rows for saving:
+ * - standard:    picked a valid catalog testId.
+ * - nonStandard: typed/OCR name with no catalog entry (add-anyway-or-skip).
+ * - unconfirmed: no valid pick and either no name at all, or a name that
+ *   exactly matches a catalog entry but was never picked — still needs the
+ *   user to pick it from the list before saving.
+ */
+export function partitionResults<T extends { testId: string; testName: string }>(
+  results: T[],
+): { standard: T[]; nonStandard: T[]; unconfirmed: T[] } {
+  const standard: T[] = [];
+  const nonStandard: T[] = [];
+  const unconfirmed: T[] = [];
+  for (const r of results) {
+    if (r.testId && byId(r.testId)) standard.push(r);
+    else if (isNonStandardTest(r.testId, r.testName)) nonStandard.push(r);
+    else unconfirmed.push(r);
+  }
+  return { standard, nonStandard, unconfirmed };
+}
+
 // ---------------------------------------------------------------------------
 // Condition → test synonyms, used by live search so a plain-language condition
 // ("diabetes", "thyroid", …) matches the relevant test results in the table.
