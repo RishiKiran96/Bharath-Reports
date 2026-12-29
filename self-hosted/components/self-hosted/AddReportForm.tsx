@@ -153,9 +153,9 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     );
   }
 
-  // Edit mode: a stored row left exactly as loaded needs no notice. A row
-  // added during editing, or a stored row changed in any field (name,
-  // value, unit, range), is unapproved new content and does need one.
+  // Edit mode: a stored row left exactly as loaded needs no add-anyway
+  // decision. A row added during editing, or a stored row changed in any
+  // field (name, value, unit, range), is treated as new and does need one.
   function isUnchangedStored(row: EditorRow): boolean {
     return (
       !!row.stored &&
@@ -202,11 +202,12 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     if (meaningful.length === 0) return;
     // Partition FIRST: a typed name that exactly matches a catalog entry
     // still needs a pick, but a name with NO catalog entry must not block
-    // saving the approved rows and is never added itself. Standard rows
-    // are validated now; confirming the notice saves only those approved
-    // rows. In edit mode the notice is needed only for non-standard rows
-    // that are new or changed since loading — untouched stored rows pass
-    // through as already stored (see report-save.ts).
+    // saving the other rows. Standard rows are validated now; non-standard
+    // rows are validated only if the user chooses "add anyway" at the alert
+    // (an incomplete non-standard row can always be skipped instead). In
+    // edit mode the dialog is needed only for non-standard rows that are
+    // new or changed since loading — untouched stored rows pass through
+    // as written, and "Skip" keeps them (see report-save.ts).
     const plan = planNonStandardSave(meaningful, editSaveOpts);
     if (plan.kind === "error") {
       setSaveError(saveErrorText(plan.reason));
@@ -219,8 +220,8 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     doSubmit(plan.rows);
   }
 
-  function resolveNonStandard() {
-    const resolution = resolveNonStandardSave(meaningfulRows(), editSaveOpts);
+  function resolveNonStandard(includeNonStandard: boolean) {
+    const resolution = resolveNonStandardSave(meaningfulRows(), includeNonStandard, editSaveOpts);
     setPendingNonStandard(false);
     if (resolution.kind === "error") {
       setSaveError(saveErrorText(resolution.reason));
@@ -229,14 +230,15 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     doSubmit(resolution.rows);
   }
 
-  // Preview is the title of the approved rows only (what confirming the
-  // notice saves), or "" while no approved row is savable yet.
+  // Preview is exactly the title resolveReportSave will save for these
+  // rows (mixed / non-standard reports included), or "" while the named
+  // rows are not savable yet.
   const willSave = initial
     ? ""
     : previewReportTitle(rows.filter((r) => r.testId || r.testName.trim()));
   const parts = partitionResults(rows.filter((r) => r.testName.trim() || r.testId));
-  // The banner promises unapproved rows will be left out, so it shows only
-  // when some are (in edit mode: newly added/changed rows).
+  // The banner promises an add-anyway/skip decision, so it shows only when
+  // such a decision is actually pending (in edit mode: new/changed rows).
   const pendingRows = parts.nonStandard.filter((r) => !initial || !isUnchangedStored(r));
   const hasNonStandard = pendingRows.length > 0;
   const dialogParts = partitionResults(meaningfulRows());
@@ -402,9 +404,10 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
       {pendingNonStandard && (
         <NonStandardTestsDialog
           names={dialogPending.map((r) => r.testName.trim())}
-          canSave={dialogKeptCount > 0}
+          canSkip={dialogKeptCount > 0}
           busy={busy}
-          onSaveApproved={() => resolveNonStandard()}
+          onAddAnyway={() => resolveNonStandard(true)}
+          onSkip={() => resolveNonStandard(false)}
           onCancel={() => setPendingNonStandard(false)}
         />
       )}

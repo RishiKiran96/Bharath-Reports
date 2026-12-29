@@ -303,16 +303,20 @@ export default function RecordsPage() {
     if (!activePerson || reportBusy) return;
     setReportError("");
     setReportSaved(false);
-    // Submission boundary (shared with the OCR save path): only approved
-    // (standard catalog) results are persisted. Unconfirmed rows — empty
-    // testId but a name matching a catalog entry — and any non-standard
-    // free-text rows are rejected here as well as in the forms, so no
-    // caller can persist an unapproved test. The sole exception is edit
-    // mode: a row already stored exactly as written is kept as stored
-    // (its absent range stays absent; nothing is rewritten).
+    // Submission boundary (shared with the OCR save path): standard results
+    // carry a catalog testId; non-standard results the user chose to add
+    // anyway arrive with none and are saved as written (range "-" when none
+    // given). Unconfirmed rows — empty testId but a name matching a catalog
+    // entry — are rejected here as well as in the forms, so no caller can
+    // persist an unpicked catalog name as a non-standard test. In edit mode
+    // an unchanged stored row keeps an absent range absent; only rows that
+    // are new/changed since the report was loaded get the "-" fallback.
     const storedResults = editingReport?.results ?? [];
     const resolved = resolveReportSave(payload.results, {
       editing: !!editingReport,
+      // The form only sends non-standard rows after the user chose
+      // "Add anyway" in the dialog; direct submits are all-standard.
+      allowNonStandard: true,
       title: payload.title,
       ...(editingReport
         ? {
@@ -375,11 +379,13 @@ export default function RecordsPage() {
   // OcrCard keeps the draft and surfaces a friendly message.
   async function saveOcrDraft(draft: OcrDraft) {
     if (!activePerson) throw new Error(t("error.sessionExpired.generic"));
-    // Submission boundary (shared with the typed-report path): only
-    // approved (standard catalog) results are persisted; unconfirmed and
-    // non-standard free-text rows are rejected. Panel-aware titles apply
-    // when every saved result is standard.
-    const resolved = resolveReportSave(draft.results);
+    // Submission boundary (shared with the typed-report path): standard
+    // results carry a catalog testId; non-standard results the user chose to
+    // add anyway arrive with none and are saved as written (range "-" when
+    // none was read). Unconfirmed rows are rejected. Panel-aware titles
+    // apply when every result is standard; mixed reports are titled from
+    // the written test names.
+    const resolved = resolveReportSave(draft.results, { allowNonStandard: true });
     if (!resolved.ok) {
       throw new Error(t("error.pickTests"));
     }

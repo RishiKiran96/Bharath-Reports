@@ -1,5 +1,5 @@
 // Component-level behavioral tests for the non-standard-test save flows:
-// AddReportForm (notice open / save-approved-only / cancel / unconfirmed),
+// AddReportForm (dialog open / skip / add-anyway / cancel / unconfirmed),
 // OcrCard draft save, and TestSelect interaction. Runs under vitest+jsdom
 // with the dedicated root config (`npm run test:self-hosted-components`);
 // the "@" alias resolves to self-hosted/ there.
@@ -16,6 +16,7 @@ import { dateIso } from "@/components/self-hosted/format";
 
 const PICK_TESTS_ERROR = "Pick a test from the list for every result before saving.";
 const EMPTY_VALUE_ERROR = "Enter a value for every result.";
+const DEVICE_UNIT_ERROR = "Enter the unit for each device reading before saving.";
 
 /** Type a name into the row's combobox and pick the catalog suggestion whose
  *  displayed test name is exactly `exactName` (option buttons also carry
@@ -55,7 +56,7 @@ async function renderFormWithStandardAndNonStandard(
 }
 
 describe("AddReportForm non-standard flow", () => {
-  it("opens the dialog for an incomplete non-standard row and Save approved tests submits only the standard row", async () => {
+  it("opens the dialog for an incomplete non-standard row and Skip submits only the standard row", async () => {
     const user = userEvent.setup();
     const onSubmit = await renderFormWithStandardAndNonStandard(user);
 
@@ -68,12 +69,9 @@ describe("AddReportForm non-standard flow", () => {
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Mystery Panel X");
-    expect(dialog).toHaveTextContent(/will not be added/i);
-    expect(dialog).toHaveTextContent(/add Mystery Panel X manually/i);
-    expect(within(dialog).queryByRole("button", { name: "Add anyway" })).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Skip these tests" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     const payload = onSubmit.mock.calls[0][0];
     expect(payload.results).toHaveLength(1);
@@ -84,31 +82,31 @@ describe("AddReportForm non-standard flow", () => {
     });
   });
 
-  it("confirming with an empty non-standard value saves the approved row (no empty-value error)", async () => {
+  it("Add anyway with an empty non-standard value shows an empty-value error and does not submit", async () => {
     const user = userEvent.setup();
     const onSubmit = await renderFormWithStandardAndNonStandard(user);
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
 
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual(["Hemoglobin"]);
-    expect(screen.queryByText(EMPTY_VALUE_ERROR)).toBeNull();
+    expect(await screen.findByText(EMPTY_VALUE_ERROR)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("a complete non-standard test is still NOT added — only the approved row submits", async () => {
+  it("Add anyway submits the non-standard test exactly as written (empty testId)", async () => {
     const user = userEvent.setup();
     const onSubmit = await renderFormWithStandardAndNonStandard(user, { nonStandardValue: "7" });
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     const payload = onSubmit.mock.calls[0][0];
-    expect(payload.results).toHaveLength(1);
-    expect(payload.results[0]).toMatchObject({ testId: "hemoglobin", testName: "Hemoglobin", value: "13.5" });
+    expect(payload.results).toHaveLength(2);
+    expect(payload.results[1]).toEqual({ testId: "", testName: "Mystery Panel X", value: "7" });
   });
 
   it("Cancel on the dialog returns to editing without submitting", async () => {
@@ -142,22 +140,24 @@ describe("AddReportForm non-standard flow", () => {
 });
 
 describe("AddReportForm title preview and name length", () => {
-  it("mixed standard + non-standard preview is the approved-only title 'Hemoglobin'", async () => {
+  it("mixed standard + non-standard preview equals the saved title 'Hemoglobin + 1 more'", async () => {
     const user = userEvent.setup();
     const onSubmit = await renderFormWithStandardAndNonStandard(user, { nonStandardValue: "7" });
 
     const preview = screen.getByText(/Will be saved as:/);
-    expect(preview).toHaveTextContent("Hemoglobin");
-    expect(preview).not.toHaveTextContent("Mystery Panel X");
+    expect(preview).toHaveTextContent("Hemoglobin + 1 more");
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual(["Hemoglobin"]);
+    expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual([
+      "Hemoglobin",
+      "Mystery Panel X",
+    ]);
   });
 
-  it("non-standard-only report shows no title preview and the notice offers no save", async () => {
+  it("non-standard-only report renders a preview equal to the saved test name", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn<(payload: ReportPayload) => void>();
     render(<AddReportForm busy={false} onSubmit={onSubmit} onCancel={vi.fn()} />);
@@ -167,17 +167,23 @@ describe("AddReportForm title preview and name length", () => {
     await user.type(combobox, "Mystery Panel X");
     await user.type(screen.getByLabelText("Value for Mystery Panel X"), "7");
 
-    expect(screen.queryByText(/Will be saved as:/)).toBeNull();
+    expect(screen.getByText(/Will be saved as:/)).toHaveTextContent("Mystery Panel X");
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent(/no approved tests to save/i);
-    expect(within(dialog).queryByRole("button", { name: "Save approved tests" })).toBeNull();
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(onSubmit).not.toHaveBeenCalled();
+    // Only non-standard rows: Add anyway stays available, Skip is disabled
+    // (skipping would save nothing).
+    expect(within(dialog).getByRole("button", { name: "Skip these tests" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].results[0]).toEqual({
+      testId: "",
+      testName: "Mystery Panel X",
+      value: "7",
+    });
   });
 
-  it("typing >120 chars into the test name truncates at 120 (add mode); the unapproved row cannot be saved", async () => {
+  it("typing >120 chars into the test name truncates at 120 (add mode) and the payload stays within the cap", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn<(payload: ReportPayload) => void>();
     render(<AddReportForm busy={false} onSubmit={onSubmit} onCancel={vi.fn()} />);
@@ -190,9 +196,10 @@ describe("AddReportForm title preview and name length", () => {
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).queryByRole("button", { name: "Save approved tests" })).toBeNull();
-    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(onSubmit).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const name = onSubmit.mock.calls[0][0].results[0].testName;
+    expect(name).toHaveLength(120);
   });
 
   it("typing >120 chars into a new row truncates at 120 (edit mode)", async () => {
@@ -216,10 +223,10 @@ describe("AddReportForm title preview and name length", () => {
     await user.type(screen.getByLabelText(`Value for ${"Z".repeat(120)}`), "9");
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    // The truncated unapproved row is left out; only approved rows submit.
-    expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual(["Hemoglobin"]);
+    const name = onSubmit.mock.calls[0][0].results.at(-1)!.testName;
+    expect(name).toHaveLength(120);
   });
 
   it("the invalid-field input rule wins over the plain .field input rule (specificity and order)", () => {
@@ -282,7 +289,7 @@ describe("AddReportForm edit mode non-standard flow", () => {
     const onSubmit = renderEditForm();
 
     // The stored row stays red-highlighted, but its note says it is kept as
-    // written (no approved-only notice is promised for it).
+    // written (no add-anyway decision is promised for it).
     const storedInput = screen.getByRole("combobox");
     expect(storedInput).toHaveValue("Mystery Panel X");
     expect(storedInput).toHaveAttribute("aria-invalid", "true");
@@ -328,7 +335,7 @@ describe("AddReportForm edit mode non-standard flow", () => {
     expect(stored).toEqual({ testName: "Mystery Panel X", value: "7" });
   });
 
-  it("newly added non-standard row in edit mode opens the dialog; Cancel keeps editing, Save approved submits without it", async () => {
+  it("newly added non-standard row in edit mode opens the dialog; Cancel keeps editing, Add anyway submits", async () => {
     const user = userEvent.setup();
     const onSubmit = renderEditForm();
     await addNewNonStandardRow(user, "9");
@@ -346,23 +353,22 @@ describe("AddReportForm edit mode non-standard flow", () => {
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const again = await screen.findByRole("alertdialog");
-    await user.click(within(again).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(again).getByRole("button", { name: "Add anyway" }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     const results = onSubmit.mock.calls[0][0].results;
-    // The newly added unapproved row is NOT submitted; the unchanged stored
-    // row is kept as already stored.
-    expect(results.map((r) => r.testName)).toEqual(["Hemoglobin", "Mystery Panel X"]);
+    expect(results.map((r) => r.testName)).toEqual(["Hemoglobin", "Mystery Panel X", "Brand New Panel"]);
+    expect(results[2]).toEqual({ testId: "", testName: "Brand New Panel", value: "9" });
   });
 
-  it("Save approved in edit mode drops only the newly added row and keeps the stored non-standard row", async () => {
+  it("Skip in edit mode drops only the newly added row and keeps the stored non-standard row", async () => {
     const user = userEvent.setup();
     const onSubmit = renderEditForm();
     await addNewNonStandardRow(user);
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Skip these tests" }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual([
@@ -378,18 +384,21 @@ describe("AddReportForm edit mode non-standard flow", () => {
     const storedInput = screen.getByRole("combobox");
     await user.clear(storedInput);
     await user.type(storedInput, "Renamed Panel Y");
-    // Once changed, the row is pending again: the note says it will not be added.
-    expect(screen.getByText(/It will not be added when you save/)).toBeInTheDocument();
+    // Once changed, the row is pending again: the note promises the decision.
+    expect(screen.getByText(/Remove this row, pick a standard test, or save and choose/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Renamed Panel Y");
     expect(onSubmit).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    // The renamed row is unapproved new content: left out entirely.
-    expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual(["Hemoglobin"]);
+    expect(onSubmit.mock.calls[0][0].results[1]).toEqual({
+      testId: "",
+      testName: "Renamed Panel Y",
+      value: "7",
+    });
   });
 
   // Regression: single-letter catalog aliases (M = Monocytes, P =
@@ -420,13 +429,13 @@ describe("AddReportForm edit mode non-standard flow", () => {
       expect(dialog).toHaveTextContent(name);
       expect(onSubmit).not.toHaveBeenCalled();
 
-      await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+      await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
       expect(onSubmit).toHaveBeenCalledTimes(1);
-      // The typed unapproved row is left out; stored rows submit as before.
-      expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual([
-        "Hemoglobin",
-        "Mystery Panel X",
-      ]);
+      expect(onSubmit.mock.calls[0][0].results.at(-1)).toEqual({
+        testId: "",
+        testName: name,
+        value: "9",
+      });
     },
   );
 
@@ -482,9 +491,13 @@ describe("AddReportForm edit mode non-standard flow", () => {
     expect(dialog).toHaveTextContent("My Panel");
     expect(onSubmit).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit.mock.calls[0][0].results.map((r) => r.testName)).toEqual(["Hemoglobin"]);
+    expect(onSubmit.mock.calls[0][0].results[1]).toEqual({
+      testId: "",
+      testName: "My Panel",
+      value: "7",
+    });
   });
 
   it("deliberately picking an exact catalog name in edit mode canonicalizes the name and backfills unit/range", async () => {
@@ -529,14 +542,18 @@ describe("OcrCard draft save flow", () => {
   const pdfFile = () =>
     new File([`%PDF-1.4\n${"x".repeat(11000)}`], "report.pdf", { type: "application/pdf" });
 
-  async function renderDraft(user: UserEvent, onSave: (d: OcrDraft) => Promise<void>) {
+  async function renderDraft(
+    user: UserEvent,
+    onSave: (d: OcrDraft) => Promise<void>,
+    reportOverrides: { title?: string; results?: Array<{ testName: string; value: string; unit: string | null; referenceRange: string | null }> } = {},
+  ) {
     const extract = vi.fn(async () => ({
       rejected: false,
       report: {
-        title: "Lab report",
+        title: reportOverrides.title ?? "Lab report",
         reportDate: dateIso(0),
         labName: null,
-        results: [
+        results: reportOverrides.results ?? [
           { testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" },
           { testName: "Mystery Panel X", value: "7", unit: null, referenceRange: null },
         ],
@@ -552,7 +569,7 @@ describe("OcrCard draft save flow", () => {
     return { extract };
   }
 
-  it("Save approved saves only the standard rows of the draft", async () => {
+  it("Skip saves only the standard rows of the draft", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
     await renderDraft(user, onSave);
@@ -563,14 +580,14 @@ describe("OcrCard draft save flow", () => {
     expect(dialog).toHaveTextContent("Mystery Panel X");
     expect(onSave).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Skip these tests" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     const draft = onSave.mock.calls[0][0];
     expect(draft.results).toHaveLength(1);
     expect(draft.results[0]).toMatchObject({ testId: "hemoglobin", testName: "Hemoglobin" });
   });
 
-  it("confirming with an empty non-standard value saves the approved rows (value not required of left-out rows)", async () => {
+  it("Add anyway validates the non-standard value before saving", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
     await renderDraft(user, onSave);
@@ -579,14 +596,13 @@ describe("OcrCard draft save flow", () => {
     await user.clear(screen.getByLabelText("Value for Mystery Panel X"));
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
 
-    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
-    expect(onSave.mock.calls[0][0].results.map((r) => r.testName)).toEqual(["Hemoglobin"]);
-    expect(screen.queryByText(EMPTY_VALUE_ERROR)).toBeNull();
+    expect(await screen.findByText(EMPTY_VALUE_ERROR)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
-  it("a complete non-standard OCR row is still NOT added — only approved rows save", async () => {
+  it("Add anyway saves all valid rows including the non-standard one as written", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
     await renderDraft(user, onSave);
@@ -594,14 +610,49 @@ describe("OcrCard draft save flow", () => {
     await pickCatalogTest(user, 0, "", "Hemoglobin");
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent(/will not be added/i);
-    expect(dialog).toHaveTextContent(/manually/i);
-    await user.click(within(dialog).getByRole("button", { name: "Save approved tests" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     const draft = onSave.mock.calls[0][0];
-    expect(draft.results).toHaveLength(1);
-    expect(draft.results[0]).toMatchObject({ testId: "hemoglobin", testName: "Hemoglobin" });
+    expect(draft.results).toHaveLength(2);
+    expect(draft.results[1]).toMatchObject({ testId: "", testName: "Mystery Panel X", value: "7" });
+  });
+
+  it("all-non-standard draft: Add anyway persists the row as written; Skip is disabled", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    await renderDraft(user, onSave, {
+      results: [{ testName: "Mystery Panel X", value: "7", unit: null, referenceRange: null }],
+    });
+
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "Skip these tests" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].results).toEqual([
+      { testId: "", testName: "Mystery Panel X", value: "7" },
+    ]);
+    // And the records-page boundary accepts that explicitly confirmed row.
+    const resolved = resolveReportSave(onSave.mock.calls[0][0].results, { allowNonStandard: true });
+    expect(resolved.ok).toBe(true);
+  });
+
+  it("Add anyway on a device draft validates the non-standard row's unit", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    await renderDraft(user, onSave, {
+      title: "Blood glucose reading",
+      results: [{ testName: "Mystery Panel X", value: "7", unit: null, referenceRange: null }],
+    });
+
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+
+    expect(await screen.findByText(DEVICE_UNIT_ERROR)).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("keeps exact-catalog OCR names blocked until deliberately picked", async () => {

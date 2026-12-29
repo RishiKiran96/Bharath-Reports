@@ -5,22 +5,22 @@
 //
 // Rules enforced here (single source of truth):
 // - Rows are partitioned FIRST (standard / non-standard / unconfirmed).
-//   Only approved (standard catalog) rows are ever saved automatically.
 //   Non-standard rows (typed/OCR names with no catalog entry) never block
-//   saving the standard rows and are NEVER persisted as free text: saving
-//   pauses with a notice naming them, telling the user they will not be
-//   added and can be added manually later, and confirming saves only the
-//   approved rows (however incomplete the non-standard rows are).
+//   saving the standard rows: saving pauses for an add-anyway-or-skip
+//   decision. Only when the user chooses "add anyway" are the non-standard
+//   rows validated (value, and unit for device drafts); choosing "skip"
+//   submits the standard rows even if the non-standard rows are incomplete.
 //   Exception (edit mode, via `unchangedStored`): a non-standard row that
-//   is already stored exactly as written is not newly added by this save,
-//   so it is kept as already stored — only newly added/changed
-//   non-standard rows pause for the notice and are left out.
+//   is already stored exactly as written needs no decision and is kept on
+//   "skip" too — only newly added/changed non-standard rows pause for one.
 // - Blank names and unconfirmed rows (name exactly matches a catalog entry
 //   but was never deliberately picked) are rejected.
 // - At the records-page submission boundary the same partitioning applies:
-//   unconfirmed rows and any non-standard row that is not an unchanged
-//   stored row in edit mode are rejected, so no caller can persist an
-//   unapproved free-text test (no invented "-" reference range either).
+//   unconfirmed rows are rejected, while explicitly non-standard rows are
+//   accepted as written with reference range "-" when none was given —
+//   except in edit mode, where an absent range on an unchanged stored
+//   row stays absent (never rewritten to "-"); the "-" fallback there
+//   applies only to newly added/changed non-standard rows.
 
 import {
   byId,
@@ -42,6 +42,8 @@ export type SaveableRow = {
    * row from a newly added/changed one.
    */
   storedUnchanged?: boolean;
+  /** True when the user explicitly confirmed adding this non-standard row anyway. */
+  confirmedNonStandard?: boolean;
 };
 
 export type SavePlanError = "pickTests" | "emptyValue" | "deviceUnit" | "tooLong";
@@ -69,7 +71,7 @@ export type SavePlan<T extends SaveableRow> =
   | { kind: "dialog"; standard: T[]; nonStandard: T[] }
   | { kind: "submit"; rows: T[] };
 
-/** Result of confirming the approved-only notice: submit or error, never dialog. */
+/** Result of applying an add-anyway/skip decision: submit or error, never dialog. */
 export type NonStandardResolution<T extends SaveableRow> =
   | { kind: "error"; reason: SavePlanError }
   | { kind: "submit"; rows: T[] };
@@ -77,13 +79,16 @@ export type NonStandardResolution<T extends SaveableRow> =
 export type SaveOptions<T extends SaveableRow = SaveableRow> = {
   /** Device (glucometer/BP monitor) drafts require a unit on every row. */
   requireUnit?: boolean;
+  /** Add-anyway decision when passed as the options object instead of a boolean. */
+  includeNonStandard?: boolean;
+  addAnyway?: boolean;
+  decision?: "addAnyway" | "skip";
   /**
    * Edit mode only: true for a non-standard row that is already stored
    * exactly as written (left untouched since the report was loaded). Such
-   * rows are already in the stored report, so they are kept silently —
-   * they neither open the notice nor are dropped when saving the approved
-   * rows. Every other non-standard row (newly added, or changed since
-   * loading) is not approved and is left out of the save.
+   * rows are kept silently — they neither open the dialog nor are dropped
+   * by "Skip". Every other non-standard row (newly added, or changed since
+   * loading) still needs the add-anyway/skip decision.
    */
   unchangedStored?: (row: T) => boolean;
 };
@@ -97,11 +102,11 @@ export type SaveOptions<T extends SaveableRow = SaveableRow> = {
  * - error/emptyValue: a row that would be saved without asking (a standard
  *   row, or an unchanged stored non-standard row in edit mode) has no value.
  * - error/deviceUnit: requireUnit and such a row has no unit.
- * - dialog: non-standard rows needing the approved-only notice are present
- *   (in edit mode, newly added/changed ones only). The plan's `standard`
- *   lists every row confirming the notice would save (standard rows plus
+ * - dialog: non-standard rows needing a decision are present (in edit mode,
+ *   newly added/changed ones only) — the user decides add-anyway/skip. The
+ *   plan's `standard` lists every row "Skip" would keep (standard rows plus
  *   unchanged stored non-standard rows), and `nonStandard` only the rows
- *   that will NOT be added.
+ *   awaiting that decision.
  * - submit: every row is standard (or unchanged stored) and complete.
  */
 export function planNonStandardSave<T extends SaveableRow>(
@@ -133,39 +138,58 @@ export function planNonStandardSave<T extends SaveableRow>(
 }
 
 /**
- * Apply confirmation of the approved-only notice: submits ONLY the
- * approved rows — standard rows plus, in edit mode, unchanged stored
- * non-standard rows (already-stored rows are never silently dropped) —
- * however incomplete the rows being left out are. There is deliberately
- * no "add anyway" path: an unapproved free-text test is never persisted
- * here. Validates the rows about to be saved (blank/unconfirmed names,
- * missing values, device units, overlong fields); error/pickTests when
- * nothing approved remains.
+ * Apply the user's add-anyway-or-skip decision from the alert dialog.
+ * - Skip: submits ONLY the standard rows (plus, in edit mode, unchanged
+ *   stored non-standard rows — existing rows are never silently dropped),
+ *   however incomplete the pending non-standard rows are
+ *   (error/pickTests when nothing standard remains).
+ * - Add anyway: validates every row about to be saved — blank/unconfirmed
+ *   names, missing values, and (for device drafts) missing units — and only
+ *   then submits all rows exactly as written.
  */
 export function resolveNonStandardSave<T extends SaveableRow>(
   rows: T[],
-  opts: SaveOptions<T> = {},
+  includeNonStandardOrOpts: boolean | SaveOptions<T> = false,
+  maybeOpts: SaveOptions<T> = {},
 ): NonStandardResolution<T> {
+  const opts: SaveOptions<T> =
+    typeof includeNonStandardOrOpts === "boolean" ? maybeOpts : includeNonStandardOrOpts;
+  const includeNonStandard =
+    typeof includeNonStandardOrOpts === "boolean"
+      ? includeNonStandardOrOpts
+      : (opts.includeNonStandard ??
+        opts.addAnyway ??
+        (opts.decision ? opts.decision === "addAnyway" : false));
   const { standard, nonStandard, unconfirmed } = partitionResults(rows);
-  if (rows.length === 0 || unconfirmed.length > 0) {
+  if (!includeNonStandard) {
+    const kept = rows.filter(
+      (r) => standard.includes(r) || (opts.unchangedStored?.(r) && nonStandard.includes(r)),
+    );
+    if (kept.length === 0 || kept.some((r) => !r.testName.trim())) {
+      return { kind: "error", reason: "pickTests" };
+    }
+    if (kept.some(rowTooLong)) {
+      return { kind: "error", reason: "tooLong" };
+    }
+    return { kind: "submit", rows: kept };
+  }
+  if (
+    rows.length === 0 ||
+    rows.some((r) => !r.testName.trim()) ||
+    unconfirmed.length > 0
+  ) {
     return { kind: "error", reason: "pickTests" };
   }
-  const kept = rows.filter(
-    (r) => standard.includes(r) || (opts.unchangedStored?.(r) && nonStandard.includes(r)),
-  );
-  if (kept.length === 0 || kept.some((r) => !r.testName.trim())) {
-    return { kind: "error", reason: "pickTests" };
-  }
-  if (kept.some((r) => !r.value.trim())) {
+  if (rows.some((r) => !r.value.trim())) {
     return { kind: "error", reason: "emptyValue" };
   }
-  if (opts.requireUnit && kept.some((r) => !r.unit?.trim())) {
+  if (opts.requireUnit && rows.some((r) => !r.unit?.trim())) {
     return { kind: "error", reason: "deviceUnit" };
   }
-  if (kept.some(rowTooLong)) {
+  if (rows.some(rowTooLong)) {
     return { kind: "error", reason: "tooLong" };
   }
-  return { kind: "submit", rows: kept };
+  return { kind: "submit", rows };
 }
 
 export type ReportSaveResult = {
@@ -185,19 +209,23 @@ export type ResolvedReportSave =
  * OCR-draft save paths.
  *
  * Rejects: no results, blank names, unknown non-empty testIds, overlong
- * fields (testName/value/referenceRange over 120 chars, unit over 40),
+ * fields (testName/value/referenceRange over 120 chars, unit over 40), and
  * unconfirmed rows (empty testId whose name exactly matches a catalog entry
- * — those must be deliberately picked), and every non-standard row (empty
- * testId, name with no catalog entry) that a caller tried to persist as
- * free text. The one exception is edit mode with an unchanged stored row
- * (the row is already saved exactly as written): it is kept, and its
- * absent range stays absent — editing never silently rewrites a stored
- * field, and no "-" range is ever invented here.
+ * — those must be deliberately picked, never silently persisted as
+ * non-standard tests). Explicitly non-standard rows (empty testId, name with
+ * no catalog entry) are accepted as written.
  *
  * Title: an explicit title wins; otherwise panel-aware titles apply when
  * every row is a valid catalog pick, and name-derived titles otherwise
  * (editing keeps this too). Result names are canonicalized from the catalog
- * except in edit mode, where the written names are preserved.
+ * except in edit mode, where the written names are preserved. Non-standard
+ * rows without a reference range get "-" — except in edit mode: there an
+ * absent range is preserved as absent for unchanged stored rows (and,
+ * when the caller supplies no unchanged/changed information at all, for
+ * every row — editing must never silently rewrite a stored field).
+ * Callers that know which rows are new/changed in edit mode pass
+ * `unchangedStored` (or mark rows `storedUnchanged`); only rows that are
+ * NOT unchanged stored rows then get the "-" fallback.
  */
 export function resolveReportSave<T extends SaveableRow>(
   results: T[],
@@ -205,10 +233,32 @@ export function resolveReportSave<T extends SaveableRow>(
     editing?: boolean;
     title?: string;
     unchangedStored?: (row: T) => boolean;
+    /**
+     * Explicit add-anyway confirmation for non-standard rows. The forms
+     * pass this only after the user chose "Add anyway" in the dialog
+     * (direct submits contain no non-standard rows). Absent means the
+     * caller already applied that dialog decision (the historical
+     * contract); an explicit `false` rejects any non-standard row that
+     * is not an unchanged stored row. Unconfirmed catalog-name rows are
+     * always rejected regardless.
+     */
+    allowNonStandard?: boolean;
+    includeNonStandard?: boolean;
+    addAnyway?: boolean;
+    confirmedNonStandard?: boolean;
+    nonStandardConfirmed?: boolean;
   } = {},
 ): ResolvedReportSave {
   const editing = !!opts.editing;
   const parts = partitionResults(results);
+  const nonStandardAllowed =
+    ![
+      opts.allowNonStandard,
+      opts.includeNonStandard,
+      opts.addAnyway,
+      opts.confirmedNonStandard,
+      opts.nonStandardConfirmed,
+    ].some((v) => v === false);
   const isUnchangedStored = (r: T): boolean =>
     editing &&
     (opts.unchangedStored ? opts.unchangedStored(r) : r.storedUnchanged === true);
@@ -217,8 +267,9 @@ export function resolveReportSave<T extends SaveableRow>(
     results.some((r) => !r.testName.trim()) ||
     results.some((r) => r.testId !== "" && !byId(r.testId)) ||
     results.some(rowTooLong) ||
-    parts.unconfirmed.length > 0 ||
-    parts.nonStandard.some((r) => !isUnchangedStored(r))
+    partitionResults(results).unconfirmed.length > 0 ||
+    (!nonStandardAllowed &&
+      parts.nonStandard.some((r) => !isUnchangedStored(r) && r.confirmedNonStandard !== true))
   ) {
     return { ok: false };
   }
@@ -232,6 +283,15 @@ export function resolveReportSave<T extends SaveableRow>(
       ? deriveReportTitle(mappedNames)
       : deriveReportTitleForTests(results.map((r) => r.testId)));
   const title = rawTitle.slice(0, MAX_REPORT_TITLE_LENGTH);
+  // Whether a range-less non-standard row gets the "-" fallback. Add/OCR
+  // paths always do; edit mode does only for rows known to be new/changed
+  // (unchanged stored rows keep their absent range exactly as stored).
+  const shouldSynthesizeRange = (r: T): boolean => {
+    if (!editing) return true;
+    if (opts.unchangedStored) return !opts.unchangedStored(r);
+    if (typeof r.storedUnchanged === "boolean") return !r.storedUnchanged;
+    return false;
+  };
   return {
     ok: true,
     title,
@@ -243,25 +303,22 @@ export function resolveReportSave<T extends SaveableRow>(
         ...(r.unit?.trim() ? { unit: r.unit.trim() } : {}),
         ...(r.referenceRange?.trim()
           ? { referenceRange: r.referenceRange.trim() }
-          : {}),
+          : canonical || !shouldSynthesizeRange(r)
+            ? {}
+            : { referenceRange: "-" }),
       };
     }),
   };
 }
 
 /**
- * Title preview for the add-report form: the title of the APPROVED rows
- * only (standard picks, plus any unchanged stored rows) — exactly the
- * title `resolveReportSave` would save once the unapproved rows are left
- * out (panel-aware for all-standard reports, name-derived otherwise,
- * capped at 120 chars). Returns "" when no approved row is savable yet
- * (only unapproved/blank/unconfirmed/unknown/overlong rows), so the form
- * shows no preview then.
+ * Title preview for the add-report form: exactly the title
+ * `resolveReportSave` would save for these rows (panel-aware for
+ * all-standard reports, name-derived otherwise, capped at 120 chars).
+ * Returns "" when the rows are not savable yet (blank, unconfirmed,
+ * unknown or overlong), so the form shows no preview then.
  */
 export function previewReportTitle<T extends SaveableRow>(results: T[]): string {
-  const kept = results.filter((r) => byId(r.testId) || r.storedUnchanged === true);
-  if (kept.length === 0) return "";
-  const hasStoredNonStandard = kept.some((r) => !byId(r.testId));
-  const resolved = resolveReportSave(kept, hasStoredNonStandard ? { editing: true } : {});
+  const resolved = resolveReportSave(results);
   return resolved.ok ? resolved.title : "";
 }
