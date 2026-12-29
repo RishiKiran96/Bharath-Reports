@@ -316,6 +316,39 @@ test("OCR draft review stacks on mobile without widening the page (source regres
   assert.match(ocr, /onClick=\{\(\) => void saveDraft\(d\.id\)\}/);
 });
 
+test("Save report buttons always respond with feedback, never silently dead (source regression)", () => {
+  const form = readFileSync(join("components", "self-hosted", "AddReportForm.tsx"), "utf8");
+  const select = readFileSync(join("components", "self-hosted", "TestSelect.tsx"), "utf8");
+  const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
+
+  // Typed form: Save is disabled only while a save is in flight. Gating it on
+  // validity left a fully typed form with a greyed-out button and no hint.
+  assert.match(form, /type="submit" disabled=\{busy\}/, "Save report must stay clickable when not busy");
+  assert.doesNotMatch(form, /disabled=\{!valid\}/, "Save report must not be validity-gated");
+  // Clicking Save with nothing entered explains itself instead of returning.
+  assert.match(form, /meaningful\.length === 0\) \{ setSaveError\(t\("error\.pickTests"\)\); return; \}/);
+
+  // Typing an exact catalog name/alias resolves on submit (canonical id back),
+  // so the natural type-it-in flow saves even without tapping a suggestion.
+  assert.match(form, /onQueryChange=\{\(q\) => patchRow\(row\.key, \{ testName: q \}\)\}/, "typed test text must reach the row");
+  assert.match(form, /test\.name\.toLowerCase\(\) === q \|\| test\.aliases\.some/, "exact typed catalog names resolve on submit");
+  assert.match(select, /onQueryChange\?\.\(e\.target\.value\)/, "combobox reports typed query to the parent");
+
+  // Touch taps pick on pointerdown, not only on a click that some mobile
+  // browsers suppress after a prevented mousedown (which also races blur).
+  assert.match(select, /onPointerDown=\{\(e\) => \{ e\.preventDefault\(\); pick\(t2\); \}\}/, "options pick on pointerdown for touch");
+
+  // OCR draft failures render inside the affected draft card, beside its
+  // Save button, instead of once at the top of the intake (off-screen).
+  assert.match(ocr, /draftError\?\.draftId === d\.id/, "draft save error is per-draft");
+  const errorAt = ocr.indexOf("draftError?.draftId === d.id");
+  const cardAt = ocr.indexOf("<article");
+  const actionsAt = ocr.indexOf('className="draft-card__actions"');
+  assert.ok(cardAt >= 0 && errorAt > cardAt, "draft error renders inside the draft card markup");
+  assert.ok(actionsAt > errorAt, "draft error renders above the draft actions");
+  assert.doesNotMatch(ocr, /\{draftError && <p className="field__hint field__hint--error" role="alert">\{draftError\}<\/p>\}/, "no page-top draft error paragraph");
+});
+
 test("consent version recorded as pilot-v1 with affirmative checkbox", () => {
   const page = readFileSync(join("app", "records", "records-view.tsx"), "utf8");
   assert.match(page, /version:\s*"pilot-v1"/);
