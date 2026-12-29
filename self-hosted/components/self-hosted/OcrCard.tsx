@@ -415,6 +415,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   function onDiscardDraft(id: string) {
+    // A tagged error for the discarded draft would never render again, yet
+    // would keep the intake body open — drop it with its draft.
+    setDraftError((prev) => (prev?.draftId === id ? null : prev));
     setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
   }
 

@@ -338,6 +338,9 @@ test("Save report explains validation instead of silently doing nothing (source 
   assert.ok(!ocr.includes("{draftError && <p"), "draft error must not render as a lone message above the drafts list");
   // Picking a test clears the stale guidance, like every other draft edit.
   assert.match(ocr, /function onPickTest\(draftId: string, index: number, test: CatalogTest \| null\) \{\s*setDraftError\(null\);/);
+  // Discarding the draft a tagged error belongs to drops that error too,
+  // instead of leaving an invisible error holding the intake body open.
+  assert.match(ocr, /function onDiscardDraft\(id: string\) \{[^}]*setDraftError\(\(prev\) => \(prev\?\.\s*draftId === id \? null : prev\)\);/);
 });
 
 test("consent version recorded as pilot-v1 with affirmative checkbox", () => {
