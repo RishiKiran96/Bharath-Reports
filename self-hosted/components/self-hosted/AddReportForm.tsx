@@ -285,7 +285,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
               <div key={row.key} className="result-row">
                 <div className="result-row__cell result-row__cell--test">
                   <span className="auth-card__label" id={`${listboxId}-label-${row.key}`}>{t("form.testLabel")}</span>
-                  {initial && !row.testId ? <div className={nonStandard ? "field field--invalid" : "field"}><input aria-invalid={nonStandard || undefined} aria-label={reportT("unknown")} value={row.testName} maxLength={120} onChange={e=>patchRow(row.key,{testName:e.target.value, testId:exactCatalogTest(e.target.value)?.id ?? ""})}/></div> : <TestSelect
+                  <TestSelect
                     invalid={nonStandard}
                     onQueryChange={(q) => patchRow(row.key, { testName: q })}
                     value={row.testId}
@@ -300,7 +300,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
                       if (t2) pickTest(row.key, t2);
                       else patchRow(row.key, { testId: "", testName: "", unit: "", referenceRange: "", unitAuto: false, rangeAuto: false });
                     }}
-                  />}
+                  />
                   {nonStandard && <p className="test-nonstandard-note" role="status">{storedUnchanged ? t("nonstandard.storedNote") : t("nonstandard.note")}</p>}
                 </div>
                 <div className="result-row__cell">

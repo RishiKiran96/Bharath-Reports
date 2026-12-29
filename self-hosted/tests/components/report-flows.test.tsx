@@ -4,7 +4,7 @@
 // with the dedicated root config (`npm run test:self-hosted-components`);
 // the "@" alias resolves to self-hosted/ there.
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { AddReportForm, type ReportPayload } from "@/components/self-hosted/AddReportForm";
 import { OcrCard, type OcrDraft } from "@/components/self-hosted/OcrCard";
@@ -152,13 +152,26 @@ describe("AddReportForm edit mode non-standard flow", () => {
 
   async function addNewNonStandardRow(user: UserEvent, value?: string) {
     await user.click(screen.getByRole("button", { name: "Add result row" }));
-    const names = screen.getAllByLabelText("Original test name");
-    const nameInput = names[names.length - 1];
-    // Set the full name in one change (like a paste): in edit mode the plain
-    // name input flips the row to a catalog pick as soon as the typed text
-    // exactly matches a name/alias, so char-by-char typing can derail.
-    fireEvent.change(nameInput, { target: { value: "Brand New Panel" } });
+    const comboboxes = screen.getAllByRole("combobox");
+    const nameInput = comboboxes[comboboxes.length - 1];
+    // user.type sends keystrokes one by one: typing must never flip the row
+    // to a catalog pick mid-typing (single-letter aliases like B/P/M match
+    // the first character).
+    await user.type(nameInput, "Brand New Panel");
     if (value) await user.type(screen.getByLabelText("Value for Brand New Panel"), value);
+  }
+
+  /** Type `text` one character at a time, asserting after every keystroke
+   *  that the same combobox input is still mounted (not replaced by a
+   *  catalog chip) and holds exactly the text typed so far. */
+  async function typeCharByChar(user: UserEvent, input: HTMLElement, text: string) {
+    let typedSoFar = "";
+    for (const ch of text) {
+      typedSoFar += ch;
+      await user.type(input, ch);
+      expect(document.contains(input), `input still mounted after "${typedSoFar}"`).toBe(true);
+      expect(input).toHaveValue(typedSoFar);
+    }
   }
 
   it("unchanged stored non-standard row saves without a dialog, with the stored note", async () => {
@@ -167,7 +180,8 @@ describe("AddReportForm edit mode non-standard flow", () => {
 
     // The stored row stays red-highlighted, but its note says it is kept as
     // written (no add-anyway decision is promised for it).
-    const storedInput = screen.getByLabelText("Original test name");
+    const storedInput = screen.getByRole("combobox");
+    expect(storedInput).toHaveValue("Mystery Panel X");
     expect(storedInput).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText(/Already saved on this report/)).toBeInTheDocument();
 
@@ -196,7 +210,7 @@ describe("AddReportForm edit mode non-standard flow", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.getAllByLabelText("Original test name").at(-1)).toHaveValue("Brand New Panel");
+    expect(screen.getAllByRole("combobox").at(-1)).toHaveValue("Brand New Panel");
 
     await user.click(screen.getByRole("button", { name: "Save report" }));
     const again = await screen.findByRole("alertdialog");
@@ -228,7 +242,7 @@ describe("AddReportForm edit mode non-standard flow", () => {
     const user = userEvent.setup();
     const onSubmit = renderEditForm();
 
-    const storedInput = screen.getByLabelText("Original test name");
+    const storedInput = screen.getByRole("combobox");
     await user.clear(storedInput);
     await user.type(storedInput, "Renamed Panel Y");
     // Once changed, the row is pending again: the note promises the decision.
@@ -245,6 +259,142 @@ describe("AddReportForm edit mode non-standard flow", () => {
       testId: "",
       testName: "Renamed Panel Y",
       value: "7",
+    });
+  });
+
+  // Regression: single-letter catalog aliases (M = Monocytes, P =
+  // Phosphorus, ...) must not hijack the first keystroke of a name typed
+  // into an edit-mode row into a catalog pick for that one letter.
+  it(
+    "typing My Panel char-by-char into a new edit-mode row keeps the full typed name and opens the dialog",
+    async () => {
+      const name = "My Panel";
+      const user = userEvent.setup();
+      const onSubmit = renderEditForm();
+      await user.click(screen.getByRole("button", { name: "Add result row" }));
+      const comboboxes = screen.getAllByRole("combobox");
+      const input = comboboxes[comboboxes.length - 1];
+
+      await typeCharByChar(user, input, name);
+
+      // Still a free-text combobox holding the full name (no catalog chip
+      // hydration mid-typing), red-highlighted as non-standard.
+      expect(screen.getAllByRole("combobox")).toContain(input);
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input.closest(".field--invalid")).not.toBeNull();
+      expect(screen.getByText(/Not in the standard test list/)).toBeInTheDocument();
+
+      await user.type(screen.getByLabelText(`Value for ${name}`), "9");
+      await user.click(screen.getByRole("button", { name: "Save report" }));
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog).toHaveTextContent(name);
+      expect(onSubmit).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+      expect(onSubmit.mock.calls[0][0].results.at(-1)).toEqual({
+        testId: "",
+        testName: name,
+        value: "9",
+      });
+    },
+  );
+
+  it("typing Pulse rate char-by-char does not hijack to the P-alias catalog pick mid-typing", async () => {
+    const user = userEvent.setup();
+    const onSubmit = renderEditForm();
+    await user.click(screen.getByRole("button", { name: "Add result row" }));
+    const comboboxes = screen.getAllByRole("combobox");
+    const input = comboboxes[comboboxes.length - 1];
+
+    // "P" alone is the Phosphorus alias: the row must stay a free-text
+    // combobox through every keystroke and end holding the full text.
+    await typeCharByChar(user, input, "Pulse rate");
+    expect(screen.getAllByRole("combobox")).toContain(input);
+    expect(input).toHaveValue("Pulse rate");
+    // "Pulse rate" IS a catalog name, so typed-but-unpicked it is not
+    // non-standard (no red highlight) and nothing is backfilled yet.
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByLabelText("Unit for Pulse rate")).toHaveValue("");
+
+    // Deliberately accepting the suggestion resolves to Pulse rate
+    // (bpm), not to the single-letter Phosphorus alias seen mid-typing.
+    const option = screen
+      .getAllByRole("button")
+      .find((b) => b.textContent.replace(/\s+/g, " ").trim().startsWith("Pulse rate"));
+    expect(option, 'suggestion starting with "Pulse rate"').toBeDefined();
+    await user.click(option!);
+    expect(screen.getByLabelText("Unit for Pulse rate")).toHaveValue("bpm");
+
+    await user.type(screen.getByLabelText("Value for Pulse rate"), "72");
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].results.at(-1)).toMatchObject({
+      testId: "pulse_rate",
+      testName: "Pulse rate",
+      value: "72",
+      unit: "bpm",
+    });
+  });
+
+  it("typing a renamed non-standard name char-by-char into a stored row keeps the full name and opens the dialog", async () => {
+    const user = userEvent.setup();
+    const onSubmit = renderEditForm();
+
+    const storedInput = screen.getByRole("combobox");
+    await user.clear(storedInput);
+    await typeCharByChar(user, storedInput, "My Panel");
+    expect(screen.getAllByRole("combobox")).toContain(storedInput);
+
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("My Panel");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].results[1]).toEqual({
+      testId: "",
+      testName: "My Panel",
+      value: "7",
+    });
+  });
+
+  it("deliberately picking an exact catalog name in edit mode canonicalizes the name and backfills unit/range", async () => {
+    const user = userEvent.setup();
+    const onSubmit = renderEditForm();
+    await user.click(screen.getByRole("button", { name: "Add result row" }));
+    const comboboxes = screen.getAllByRole("combobox");
+    const input = comboboxes[comboboxes.length - 1];
+
+    await user.click(input);
+    await user.type(input, "Potassium");
+    // Typing the exact name alone does not pick it or backfill anything.
+    expect(screen.getAllByRole("combobox")).toContain(input);
+    expect(screen.getByLabelText("Unit for Potassium")).toHaveValue("");
+    expect(screen.getByLabelText("Reference range for Potassium")).toHaveValue("");
+
+    const option = screen
+      .getAllByRole("button")
+      .find((b) => b.textContent.replace(/\s+/g, " ").trim().startsWith("Potassium"));
+    expect(option, 'suggestion starting with "Potassium"').toBeDefined();
+    await user.click(option!);
+
+    // The deliberate pick backfills unit + reference range (pickTest).
+    expect(screen.getByLabelText("Unit for Potassium")).toHaveValue("mmol/L");
+    expect(screen.getByLabelText("Reference range for Potassium")).toHaveValue("3.5–5.0");
+
+    await user.type(screen.getByLabelText("Value for Potassium"), "4.1");
+    await user.click(screen.getByRole("button", { name: "Save report" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0][0].results.at(-1)).toEqual({
+      testId: "potassium",
+      testName: "Potassium",
+      value: "4.1",
+      unit: "mmol/L",
+      referenceRange: "3.5–5.0",
     });
   });
 });
