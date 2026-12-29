@@ -11,8 +11,9 @@
 // State is local; the parent submits via onSubmit(payload) (POST or PUT).
 
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { TEST_CATALOG, isNonStandardTest, isSanityWarning, partitionResults, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { TEST_CATALOG, exactCatalogTest, isNonStandardTest, isSanityWarning, partitionResults, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
 import { NonStandardTestsDialog } from "./NonStandardTestsDialog";
+import { planNonStandardSave, resolveNonStandardSave } from "./report-save";
 import { dateIso } from "./format";
 import { TestSelect } from "./TestSelect";
 import { t } from "@/lib/i18n/strings";
@@ -84,7 +85,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
   const [rows, setRows] = useState<EditorRow[]>(() => {
     if (initial) {
       return initial.results.map((r) => {
-        const match = TEST_CATALOG.find((test) => [test.name, ...test.aliases].some((name) => name.toLowerCase() === r.testName.trim().toLowerCase()));
+        const match = exactCatalogTest(r.testName);
         return {
           key: rowKey(),
           testId: match?.id ?? "",
@@ -163,34 +164,43 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     if (!/^\d{4}-\d{2}-\d{2}$/.test(reportDate) || reportDate > dateIso(0) || Number.isNaN(new Date(`${reportDate}T00:00:00`).getTime())) { setSaveError(reportT("dateError")); return; }
     const meaningful = meaningfulRows();
     if (meaningful.length === 0) return;
-    if (meaningful.some((r) => !r.testName.trim() || !r.value.trim())) {
-      setSaveError(t("error.pickTests"));
+    // Edit mode: already-stored rows save as written (no dialog), but blank
+    // names/values and unconfirmed catalog-name rows are still rejected —
+    // the records-page boundary enforces the same rule.
+    if (initial) {
+      const { unconfirmed } = partitionResults(meaningful);
+      if (unconfirmed.length > 0 || meaningful.some((r) => !r.testName.trim() || !r.value.trim())) {
+        setSaveError(t("error.pickTests"));
+        return;
+      }
+      doSubmit(meaningful);
       return;
     }
-    const { nonStandard, unconfirmed } = partitionResults(meaningful);
-    // A typed name that exactly matches a catalog entry still needs a pick.
-    // A name with NO catalog entry must not block saving the other rows:
-    // alert and let the user add it anyway (as-is) or skip just that row.
-    // Edit mode keeps its existing behaviour for already-stored rows.
-    if (!initial && unconfirmed.length > 0) {
-      setSaveError(t("error.pickTests"));
+    // Partition FIRST: a typed name that exactly matches a catalog entry
+    // still needs a pick, but a name with NO catalog entry must not block
+    // saving the other rows. Standard rows are validated now; non-standard
+    // rows are validated only if the user chooses "add anyway" at the alert
+    // (an incomplete non-standard row can always be skipped instead).
+    const plan = planNonStandardSave(meaningful);
+    if (plan.kind === "error") {
+      setSaveError(plan.reason === "emptyValue" ? t("ocr.error.emptyValue") : t("error.pickTests"));
       return;
     }
-    if (!initial && nonStandard.length > 0) {
+    if (plan.kind === "dialog") {
       setPendingNonStandard(true);
       return;
     }
-    doSubmit(meaningful);
+    doSubmit(plan.rows);
   }
 
   function resolveNonStandard(includeNonStandard: boolean) {
-    const { standard } = partitionResults(meaningfulRows());
-    if (!includeNonStandard && standard.length === 0) {
-      setPendingNonStandard(false);
-      setSaveError(t("error.pickTests"));
+    const resolution = resolveNonStandardSave(meaningfulRows(), includeNonStandard);
+    setPendingNonStandard(false);
+    if (resolution.kind === "error") {
+      setSaveError(resolution.reason === "emptyValue" ? t("ocr.error.emptyValue") : t("error.pickTests"));
       return;
     }
-    doSubmit(includeNonStandard ? meaningfulRows() : standard);
+    doSubmit(resolution.rows);
   }
 
   const titleTests = rows.filter((r) => r.testId).map((r) => r.testId);
@@ -247,7 +257,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
               <div key={row.key} className="result-row">
                 <div className="result-row__cell result-row__cell--test">
                   <span className="auth-card__label" id={`${listboxId}-label-${row.key}`}>{t("form.testLabel")}</span>
-                  {initial && !row.testId ? <div className={nonStandard ? "field field--invalid" : "field"}><input aria-invalid={nonStandard || undefined} aria-label={reportT("unknown")} value={row.testName} maxLength={120} onChange={e=>patchRow(row.key,{testName:e.target.value})}/></div> : <TestSelect
+                  {initial && !row.testId ? <div className={nonStandard ? "field field--invalid" : "field"}><input aria-invalid={nonStandard || undefined} aria-label={reportT("unknown")} value={row.testName} maxLength={120} onChange={e=>patchRow(row.key,{testName:e.target.value, testId:exactCatalogTest(e.target.value)?.id ?? ""})}/></div> : <TestSelect
                     invalid={nonStandard}
                     onQueryChange={(q) => patchRow(row.key, { testName: q })}
                     value={row.testId}

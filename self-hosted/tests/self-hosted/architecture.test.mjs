@@ -268,9 +268,20 @@ test("OCR drafts require deliberate confirmation (no silent fuzzy auto-accept)",
   // user picks, while names with no catalog entry are red-highlighted and
   // resolved via add-anyway-or-skip instead of blocking the whole save.
   assert.match(ocr, /testId:\s*""/);
+  // Save decisions delegate to the shared partition-first helpers, which
+  // reject unconfirmed rows — the records page applies the same boundary.
+  const saveHelpers = readFileSync(join("components", "self-hosted", "report-save.ts"), "utf8");
+  const recordsView = readFileSync(join("app", "records", "records-view.tsx"), "utf8");
+  const addForm = readFileSync(join("components", "self-hosted", "AddReportForm.tsx"), "utf8");
   assert.ok(
-    ocr.includes("partitionResults") && ocr.includes("unconfirmed.length > 0"),
+    ocr.includes("planNonStandardSave") && ocr.includes("resolveNonStandardSave") &&
+      saveHelpers.includes("unconfirmed.length > 0"),
     "OcrCard save must stay blocked for unconfirmed (catalog-matching but unpicked) results",
+  );
+  assert.ok(
+    addForm.includes("planNonStandardSave") && addForm.includes("resolveNonStandardSave") &&
+      recordsView.includes("resolveReportSave") && saveHelpers.includes("partitionResults(results).unconfirmed.length > 0"),
+    "AddReportForm and the records-page boundary must partition first and reject unconfirmed rows",
   );
   assert.ok(
     ocr.includes("NonStandardTestsDialog") && ocr.includes("isNonStandardTest"),

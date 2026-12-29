@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/client";
 import { byId, isNonStandardTest, isSanityWarning, partitionResults, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
 import { NonStandardTestsDialog } from "./NonStandardTestsDialog";
+import { planNonStandardSave, resolveNonStandardSave, type SavePlanError } from "./report-save";
 import { dateIso, deriveReportTitle } from "./format";
 import { hasPdfSignature } from "@/lib/data/upload";
 import { TestSelect } from "./TestSelect";
@@ -374,23 +375,25 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     if (files.length > 0) onOcrFiles(files);
   }
 
+  function draftSaveError(reason: SavePlanError): string {
+    return reason === "emptyValue"
+      ? t("ocr.error.emptyValue")
+      : reason === "deviceUnit"
+        ? t("ocr.error.deviceUnit")
+        : t("error.pickTests");
+  }
+
   async function saveDraft(id: string) {
     const draft = ocrDrafts.find((d) => d.id === id);
     if (!draft) return;
-    const { standard, nonStandard, unconfirmed } = partitionResults(draft.results);
-    // Names matching a catalog entry still need a deliberate pick; blank
-    // rows likewise. Non-standard rows (no catalog entry at all) must NOT
-    // block saving the standard results — they are resolved below.
-    if (draft.results.length === 0 || unconfirmed.length > 0) {
-      setDraftError(t("error.pickTests"));
-      return;
-    }
-    if (standard.some((r) => !r.value.trim())) {
-      setDraftError(t("ocr.error.emptyValue"));
-      return;
-    }
-    if (draft.source && standard.some((r) => !r.unit?.trim())) {
-      setDraftError(t("ocr.error.deviceUnit"));
+    // Partition FIRST (shared with AddReportForm): names matching a catalog
+    // entry still need a deliberate pick; blank rows likewise. Standard-row
+    // values (and device units) are validated now. Non-standard rows (no
+    // catalog entry at all) must NOT block saving the standard results —
+    // they are only validated if the user chooses "add anyway" below.
+    const plan = planNonStandardSave(draft.results, { requireUnit: !!draft.source });
+    if (plan.kind === "error") {
+      setDraftError(draftSaveError(plan.reason));
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.reportDate) || draft.reportDate > dateIso(0)) {
@@ -401,7 +404,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       setDraftError(t("ocr.error.badTime"));
       return;
     }
-    if (nonStandard.length > 0) {
+    if (plan.kind === "dialog") {
       // Alert first: standard tests save now; the user decides about the
       // non-standard ones (add anyway as-is, or skip just those).
       setPendingNonStandardId(id);
@@ -415,27 +418,17 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     const draft = ocrDrafts.find((d) => d.id === pendingNonStandardId);
     setPendingNonStandardId(null);
     if (!draft) return;
-    const { standard, nonStandard } = partitionResults(draft.results);
-    if (!includeNonStandard) {
-      if (standard.length === 0) {
-        setDraftError(t("error.pickTests"));
-        return;
-      }
-      // Save the standard results only; the red rows are ignored.
-      void persistDraft({ ...draft, results: standard });
+    // Skip saves the standard results only, however incomplete the red rows
+    // are. Add anyway keeps every row exactly as written (the parent fills
+    // reference range "-" where none was read) but validates them first.
+    const resolution = resolveNonStandardSave(draft.results, includeNonStandard, {
+      requireUnit: !!draft.source,
+    });
+    if (resolution.kind === "error") {
+      setDraftError(draftSaveError(resolution.reason));
       return;
     }
-    // Add anyway: kept exactly as written; the parent fills reference
-    // range "-" where none was read from the report.
-    if (nonStandard.some((r) => !r.value.trim())) {
-      setDraftError(t("ocr.error.emptyValue"));
-      return;
-    }
-    if (draft.source && nonStandard.some((r) => !r.unit?.trim())) {
-      setDraftError(t("ocr.error.deviceUnit"));
-      return;
-    }
-    void persistDraft(draft);
+    void persistDraft({ ...draft, results: resolution.rows });
   }
 
   async function persistDraft(draftToSave: OcrDraft) {

@@ -18,8 +18,9 @@ import ChangeBriefing from "@/components/self-hosted/ChangeBriefing";
 import TestHistoryPanel from "@/components/self-hosted/TestHistoryPanel";
 import { buildTestHistories, changeBriefing, flagOf, parseRange, parseValue } from "@/components/self-hosted/report-insights";
 import { shareReportCard, openReportBook } from "@/components/self-hosted/report-output";
-import { dateIso, dateVariants, deriveReportTitle } from "@/components/self-hosted/format";
-import { byId, conditionSynonymsFor, deriveReportTitleForTests } from "@/lib/data/tests-catalog";
+import { dateIso, dateVariants } from "@/components/self-hosted/format";
+import { conditionSynonymsFor } from "@/lib/data/tests-catalog";
+import { resolveReportSave } from "@/components/self-hosted/report-save";
 import { careOnlySummary } from "@/lib/data/dashboard";
 import { setLanguage, type AppLang } from "@/lib/preferences/language";
 import { useLanguage } from "@/lib/preferences/use-language";
@@ -302,33 +303,26 @@ export default function RecordsPage() {
     if (!activePerson || reportBusy) return;
     setReportError("");
     setReportSaved(false);
-    // Standard results carry a catalog testId; non-standard results the user
-    // chose to add anyway arrive with none and are saved exactly as written.
-    if (payload.results.length === 0 || payload.results.some((r) => !r.testName.trim() || (r.testId !== "" && !byId(r.testId)))) {
+    // Submission boundary (shared with the OCR save path): standard results
+    // carry a catalog testId; non-standard results the user chose to add
+    // anyway arrive with none and are saved as written (range "-" when none
+    // given). Unconfirmed rows — empty testId but a name matching a catalog
+    // entry — are rejected here as well as in the forms, so no caller can
+    // persist an unpicked catalog name as a non-standard test.
+    const resolved = resolveReportSave(payload.results, { editing: !!editingReport, title: payload.title });
+    if (!resolved.ok) {
       setReportError(t("error.pickTests"));
       return;
     }
     const ac = beginOp();
     setReportBusy(true);
     try {
-      // Title is derived (panel-aware) from the picked tests — never typed.
-      // Reports containing a non-standard test are titled from the names.
-      const title = payload.title || (editingReport || payload.results.some((r) => !r.testId || !byId(r.testId)) ? deriveReportTitle(payload.results) : deriveReportTitleForTests(payload.results.map((r) => r.testId)));
       const input = {
-        title,
+        title: resolved.title,
         reportDate: payload.reportDate,
         ...(payload.labName ? { labName: payload.labName } : {}),
         ...(payload.notes ? { notes: payload.notes } : {}),
-        results: payload.results.map((r) => {
-          const canonical = byId(r.testId);
-          return {
-            testName: editingReport ? r.testName : canonical?.name ?? r.testName,
-            value: r.value,
-            ...(r.unit ? { unit: r.unit } : {}),
-            // Added-anyway (non-standard) tests get "-" when no range was given.
-            ...(r.referenceRange?.trim() ? { referenceRange: r.referenceRange.trim() } : canonical ? {} : { referenceRange: "-" }),
-          };
-        }),
+        results: resolved.results,
       };
       if (editingReport) {
         // Contract v1.1: full replace via PUT; server returns the new report.
@@ -364,35 +358,26 @@ export default function RecordsPage() {
   // OcrCard keeps the draft and surfaces a friendly message.
   async function saveOcrDraft(draft: OcrDraft) {
     if (!activePerson) throw new Error(t("error.sessionExpired.generic"));
-    // Standard results carry a catalog testId; non-standard results the user
-    // chose to add anyway arrive with none and are saved exactly as written.
-    if (draft.results.length === 0 || draft.results.some((r) => !r.testName.trim() || (r.testId !== "" && !byId(r.testId)))) {
+    // Submission boundary (shared with the typed-report path): standard
+    // results carry a catalog testId; non-standard results the user chose to
+    // add anyway arrive with none and are saved as written (range "-" when
+    // none was read). Unconfirmed rows are rejected. Panel-aware titles
+    // apply when every result is standard; mixed reports are titled from
+    // the written test names.
+    const resolved = resolveReportSave(draft.results);
+    if (!resolved.ok) {
       throw new Error(t("error.pickTests"));
     }
-    // Panel-aware title derives from canonical test names when every result
-    // is standard; otherwise it is derived from the written test names.
-    const title = draft.results.every((r) => r.testId && byId(r.testId))
-      ? deriveReportTitleForTests(draft.results.map((r) => r.testId))
-      : deriveReportTitle(draft.results.map((r) => ({ testName: byId(r.testId)?.name ?? r.testName })));
     if(reportBusy||deletingId||transferBusy)throw new Error(t("form.saving"));
     setReportBusy(true);
     const ac = beginOp();
     try {
       const { report } = await client.createReport(activePerson.id, {
-        title,
+        title: resolved.title,
         reportDate: draft.reportDate,
         ...(draft.measurementTime?.trim() ? { measurementTime: draft.measurementTime.trim() } : {}),
         ...(draft.labName?.trim() ? { labName: draft.labName.trim() } : {}),
-        results: draft.results.map((r) => {
-          const canonical = byId(r.testId);
-          return {
-            testName: canonical?.name ?? r.testName,
-            value: r.value,
-            ...(r.unit?.trim() ? { unit: r.unit.trim() } : {}),
-            // Added-anyway (non-standard) tests get "-" when no range was read.
-            ...(r.referenceRange?.trim() ? { referenceRange: r.referenceRange.trim() } : canonical ? {} : { referenceRange: "-" }),
-          };
-        }),
+        results: resolved.results,
       }, ac.signal);
       if (ac.signal.aborted) return;
       setReports((prev) => [report, ...prev]);
