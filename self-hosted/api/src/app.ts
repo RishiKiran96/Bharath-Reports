@@ -40,9 +40,9 @@ const GLOBAL_SEND_CAP = 200; // per hour, durable
 const EXPORT_MAX_PEOPLE = 50;
 const EXPORT_MAX_REPORTS = 200;
 // OCR extract: one photo OR one PDF per call, JSON body (base64). The route
-// bodyLimit must accommodate a decoded 10MiB PDF (~13.4MiB base64 + JSON);
+// bodyLimit must accommodate a decoded 25MiB PDF (~33.4MiB base64 + JSON);
 // decoded image size is additionally capped at 4 MiB in src/ocr.ts.
-const OCR_BODY_LIMIT = 15 * 1024 * 1024;
+const OCR_BODY_LIMIT = 36 * 1024 * 1024;
 const OCR_USER_HOUR_MS = 60 * 60 * 1000;
 const OCR_USER_HOUR_LIMIT = 30;
 const OCR_IP_HOUR_MS = 60 * 60 * 1000;

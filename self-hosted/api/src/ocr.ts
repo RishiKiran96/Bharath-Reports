@@ -14,17 +14,17 @@ export type OcrMimeType = (typeof OCR_MIME_TYPES)[number];
 export const OCR_MIN_IMAGE_BYTES = 10 * 1024;
 export const OCR_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const OCR_MIN_PDF_BYTES = 10 * 1024;
-export const OCR_MAX_PDF_BYTES = 10 * 1024 * 1024;
+export const OCR_MAX_PDF_BYTES = 25 * 1024 * 1024;
 export const OCR_MAX_RESULTS = 30;
 export const OCR_UPSTREAM_TIMEOUT_MS = 45 * 1000;
 
 // PDF text sent to the structuring model is bounded; the full text is never
 // stored or logged, and never exceeds this many chars.
-export const OCR_PDF_TEXT_LIMIT = 6000;
+export const OCR_PDF_TEXT_LIMIT = 24000;
 
 // Max pages a single OCR PDF may parse. Bounds parser work before text is
 // chased across many pages. Exceeding this is a 422 pdf_too_long.
-export const OCR_MAX_PDF_PAGES = 25;
+export const OCR_MAX_PDF_PAGES = 50;
 
 // Length caps mirror reportCreateSchema; OCR truncates instead of failing.
 export const OCR_MAX_TITLE = 120;
@@ -60,7 +60,7 @@ export interface DecodedImage {
 
 // Accepts either raw base64 or a data: URL (ImageReader-style). The declared
 // mimeType must match both any data-URL media type and the actual magic bytes.
-// Raster images must be >=10KiB and <=4MiB decoded; PDFs >=10KiB and <=10MiB.
+// Raster images must be >=10KiB and <=4MiB decoded; PDFs >=10KiB and <=25MiB.
 export function decodeAndSniff(mimeType: OcrMimeType, imageBase64: string): DecodedImage {
   const raw = imageBase64.trim();
   let b64 = raw;
@@ -349,7 +349,7 @@ async function parsePdfBounded(bytes: Buffer): Promise<{ text: string; numpages:
     const worker = new Worker(PDF_WORKER, {
       eval: true, stdout: true, stderr: true,
       workerData: { parser: require.resolve('pdf-parse/lib/pdf-parse.js'), bytes, pages: OCR_MAX_PDF_PAGES, textLimit: OCR_PDF_TEXT_LIMIT },
-      resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
+      resourceLimits: { maxOldGenerationSizeMb: 192, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
     });
     worker.stdout?.resume(); worker.stderr?.resume();
     let finished = false;
@@ -362,7 +362,7 @@ async function parsePdfBounded(bytes: Buffer): Promise<{ text: string; numpages:
         else reject(new OcrInputError(code === 'pdf_too_long' ? 422 : 400, code));
       });
     };
-    const timer = setTimeout(() => finish(), 12000);
+    const timer = setTimeout(() => finish(), 30000);
     worker.once('message', (result) => {
       if (result.tooLong || result.numpages > OCR_MAX_PDF_PAGES) finish(undefined, 'pdf_too_long');
       else if (result.failed) finish();

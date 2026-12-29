@@ -84,7 +84,7 @@ export const transferReportSchema = z.strictObject({ targetPersonId: uuidSchema 
 // OCR extract: ONE lab-report page photo as base64 JSON. Content validity
 // (size bounds, magic-byte sniff, decodability) is enforced in src/ocr.ts.
 export const ocrExtractSchema = z.strictObject({
-  // base64 of a decoded document up to 10MiB (PDF) or 4MiB (photo) plus JSON
-  imageBase64: z.string().min(1).max(14_500_000),
+  // base64 of a decoded document up to 25MiB (PDF) or 4MiB (photo) plus JSON
+  imageBase64: z.string().min(1).max(35_000_000),
   mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']),
 });

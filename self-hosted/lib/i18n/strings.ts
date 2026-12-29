@@ -169,7 +169,8 @@ const EN: Record<string, string> = {
   "ocr.status.rejected": "Reading not found",
   "ocr.status.error": "Failed",
   "ocr.removePhoto": "Remove photo {name}",
-  "ocr.pdfTooBig": "That PDF is too large — the limit is 10 MB.",
+  "ocr.pdfTooBig": "That PDF is too large — the limit is 25 MB.",
+  "ocr.pdfLimitHint": "PDFs up to 25 MB and 50 pages. Multipage reports are read automatically as soon as you choose a file.",
   "ocr.badFile": "That file isn’t a valid photo or PDF.",
   "ocr.rejected": "Couldn’t find a readable medical report or device reading. Try a clearer photo of one reading.",
   "ocr.brokenImage": "Couldn’t read the photo. Try again.",
@@ -190,7 +191,7 @@ const EN: Record<string, string> = {
   "error.ocr.pdfNoText":
     "This PDF looks like scanned images only — upload clear page photos or enter the text manually.",
   "error.ocr.pdfTooLong":
-    "That document is too long to process in one go — please split it into shorter reports.",
+    "That PDF is too long to process in one go (limit: 25 MB, 50 pages) — please split it into shorter reports.",
   "error.ocr.monthlyLimit":
     "You’ve reached your monthly OCR allowance — enter the report manually or come back next month.",
   "error.ocr.busy":
@@ -298,7 +299,7 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "error.ocr.pdfNoText":
     "ఈ PDF స్కాన్ చేసిన చిత్రాలను మాత్రమే కలిగి ఉందట — స్పష్టమైన పేజీ ఫోటోలను అప్‌లోడ్ చేయండి లేదా పాఠ్యాన్ని మాన్యువల్‌గా నమోదు చేయండి.",
   "error.ocr.pdfTooLong":
-    "ఆ డాక్యుమెంట్ ఒకేసారి ప్రాసెస్ చేయడానికి చాలా పొడవుగా ఉంది — దయచేసి దాన్ని చిన్న రిపోర్ట్లుగా విభజించండి.",
+    "ఆ PDF ఒకేసారి ప్రాసెస్ చేయడానికి చాలా పొడవుగా ఉంది (పరిమితి: 25 MB, 50 పేజీలు) — దయచేసి దాన్ని చిన్న రిపోర్ట్లుగా విభజించండి.",
   "error.ocr.monthlyLimit":
     "మీ నెలవారీ OCR కేటాయింపు పూర్తయింది — రిపోర్ట్‌ను మాన్యువల్‌గా నమోదు చేయండి లేదా తదుపరి నెలలో తిరిగి రండి.",
   "error.ocr.busy":
@@ -430,7 +431,8 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "ocr.status.rejected": "రీడింగ్ కనిపించలేదు",
   "ocr.status.error": "విఫలమైంది",
   "ocr.removePhoto": "ఫోటో {name} తొలగించండి",
-  "ocr.pdfTooBig": "ఆ PDF చాలా పెద్దది — పరిమితి 10 MB.",
+  "ocr.pdfTooBig": "ఆ PDF చాలా పెద్దది — పరిమితి 25 MB.",
+  "ocr.pdfLimitHint": "PDFలు 25 MB మరియు 50 పేజీల వరకు. ఫైల్‌ను ఎంచుకున్న వెంటనే మల్టీపేజ్ రిపోర్ట్లు స్వయంచాలకంగా చదవబడతాయి.",
   "ocr.badFile": "ఆ ఫైల్ సరైన ఫోటో లేదా PDF కాదు.",
   "ocr.rejected": "చదవగలిగే మెడికల్ రిపోర్టు లేదా యంత్రం రీడింగ్ కనిపించలేదు. ఒక్క రీడింగు స్పష్టమైన ఫోటోతో మళ్లీ ప్రయత్నించండి.",
   "ocr.brokenImage": "ఫోటో చదవడం సాధ్యపడలేదు. మళ్లీ ప్రయత్నించండి.",
@@ -549,7 +551,7 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "error.ocr.pdfNoText":
     "ಈ PDF ಸ್ಕ್ಯಾನ್ ಮಾಡಿದ ಚಿತ್ರಗಳನ್ನು ಮಾತ್ರ ಹೊಂದಿದೆ — ಸ್ಪಷ್ಟ ಪುಟ ಫೋಟೋಗಳನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ ಅಥವಾ ಪಠ್ಯವನ್ನು ಕೈಯಿಂದ ನಮೂದಿಸಿ.",
   "error.ocr.pdfTooLong":
-    "ಆ ಡಾಕ್ಯುಮೆಂಟ್ ಒಂದೇ ಬಾರಿ ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲು ತುಂಬಾ ಉದ್ದವಾಗಿದೆ — ದಯವಿಟ್ಟು ಅದನ್ನು ಚಿಕ್ಕ ವರದಿಗಳಾಗಿ ವಿಭಜಿಸಿ.",
+    "ಆ PDF ಅನ್ನು ಒಂದೇ ಬಾರಿ ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲು ತುಂಬಾ ಉದ್ದವಾಗಿದೆ (ಮಿತಿ: 25 MB, 50 ಪುಟಗಳು) — ದಯವಿಟ್ಟು ಅದನ್ನು ಚಿಕ್ಕ ವರದಿಗಳಾಗಿ ವಿಭಜಿಸಿ.",
   "error.ocr.monthlyLimit":
     "ನಿಮ್ಮ ಮಾಸಿಕ OCR ಕೊಟ್ಟಿಗೆ ಮುಗಿದಿದೆ — ವರದಿಯನ್ನು ಕೈಯಿಂದ ನಮೂದಿಸಿ ಅಥವಾ ಮುಂದಿನ ತಿಂಗಳು ಹಿಂತಿರುಗಿ.",
   "error.ocr.busy":
@@ -681,7 +683,8 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "ocr.status.rejected": "ಓದು ಕಂಡುಬಂದಿಲ್ಲ",
   "ocr.status.error": "ವಿಫಲವಾಗಿದೆ",
   "ocr.removePhoto": "ಫೋಟೋ {name} ತೆಗೆದುಹಾರಿಸಿ",
-  "ocr.pdfTooBig": "ಆ PDF ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ — ಮಿತಿ 10 MB.",
+  "ocr.pdfTooBig": "ಆ PDF ತುಂಬಾ ದೊಡ್ಡದಾಗಿದೆ — ಮಿತಿ 25 MB.",
+  "ocr.pdfLimitHint": "PDFಗಳು 25 MB ಮತ್ತು 50 ಪುಟಗಳವರೆಗೆ. ನೀವು ಫೈಲ್ ಆಯ್ಕೆ ಮಾಡಿದ ತಕ್ಷಣ ಮಲ್ಟಿಪೇಜ್ ವರದಿಗಳು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಓದಲ್ಪಡುತ್ತವೆ.",
   "ocr.badFile": "ಆ ಫೈಲ್ ಸರಿಯಾದ ಫೋಟೋ ಅಥವಾ PDF ಅಲ್ಲ.",
   "ocr.rejected": "ಓದಬಹುದಾದ ವೈದ್ಯಕೀಯ ವರದಿ ಅಥವಾ ಸಾಧನದ ಓದು ಕಂಡುಬಂದಿಲ್ಲ. ಒಂದೇ ಓದಿನ ಸ್ಪಷ್ಟ ಫೋಟೋದೊಂದಿಗೆ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
   "ocr.brokenImage": "ಫೋಟೋ ಓದಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
