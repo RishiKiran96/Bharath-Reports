@@ -330,13 +330,20 @@ test("Save report buttons always respond with feedback, never silently dead (sou
 
   // Typing an exact catalog name/alias resolves on submit (canonical id back),
   // so the natural type-it-in flow saves even without tapping a suggestion.
+  // Resolution goes through the catalog helper (normalized exact match);
+  // its behavior is covered by unit tests in ui-logic.test.ts.
   assert.match(form, /onQueryChange=\{\(q\) => patchRow\(row\.key, \{ testName: q \}\)\}/, "typed test text must reach the row");
-  assert.match(form, /test\.name\.toLowerCase\(\) === q \|\| test\.aliases\.some/, "exact typed catalog names resolve on submit");
+  assert.match(form, /exactCatalogMatch\(r\.testName\)/, "exact typed catalog names resolve on submit via the catalog helper");
+  assert.doesNotMatch(form, /\.aliases\.some/, "form must not hand-roll alias matching");
   assert.match(select, /onQueryChange\?\.\(e\.target\.value\)/, "combobox reports typed query to the parent");
 
-  // Touch taps pick on pointerdown, not only on a click that some mobile
-  // browsers suppress after a prevented mousedown (which also races blur).
-  assert.match(select, /onPointerDown=\{\(e\) => \{ e\.preventDefault\(\); pick\(t2\); \}\}/, "options pick on pointerdown for touch");
+  // Options pick exactly once, on click: picking on pointerdown as well
+  // fires onChange twice per tap (and unmounts the button before pointerup).
+  // The pre-existing mousedown preventDefault keeps the input focused so
+  // the listbox does not close before the click lands.
+  assert.match(select, /onClick=\{\(\) => pick\(t2\)\}/, "options pick on click");
+  assert.doesNotMatch(select, /onPointerDown=\{[^}]*pick\(t2\)/, "options must not also pick on pointerdown");
+  assert.match(select, /onMouseDown=\{\(e\) => e\.preventDefault\(\)\}/, "mousedown preventDefault keeps the combobox open until click");
 
   // OCR draft failures render inside the affected draft card, beside its
   // Save button, instead of once at the top of the intake (off-screen).
@@ -347,6 +354,9 @@ test("Save report buttons always respond with feedback, never silently dead (sou
   assert.ok(cardAt >= 0 && errorAt > cardAt, "draft error renders inside the draft card markup");
   assert.ok(actionsAt > errorAt, "draft error renders above the draft actions");
   assert.doesNotMatch(ocr, /\{draftError && <p className="field__hint field__hint--error" role="alert">\{draftError\}<\/p>\}/, "no page-top draft error paragraph");
+  // Editing/saving one draft must not clear another draft's visible error.
+  assert.match(ocr, /function clearDraftError\(draftId: string\)/, "per-draft error clearing helper");
+  assert.doesNotMatch(ocr, /setDraftError\(null\)/, "no blanket clear that wipes another draft's error");
 });
 
 test("consent version recorded as pilot-v1 with affirmative checkbox", () => {

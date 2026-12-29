@@ -143,7 +143,6 @@ export function TestSelect({
                   className="combo__option"
                   data-active={i === activeIndex}
                   tabIndex={-1}
-                  onPointerDown={(e) => { e.preventDefault(); pick(t2); }}
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setActiveIndex(i)}
                   onClick={() => pick(t2)}

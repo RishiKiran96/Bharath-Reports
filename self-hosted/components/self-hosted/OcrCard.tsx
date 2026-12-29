@@ -372,6 +372,11 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     if (files.length > 0) onOcrFiles(files);
   }
 
+  /** Clear only this draft's save error; another draft's error stays visible. */
+  function clearDraftError(draftId: string) {
+    setDraftError((prev) => (prev?.draftId === draftId ? null : prev));
+  }
+
   async function saveDraft(id: string) {
     const draft = ocrDrafts.find((d) => d.id === id);
     if (!draft) return;
@@ -396,7 +401,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       return;
     }
     setSavingDraftId(id);
-    setDraftError(null);
+    clearDraftError(id);
     try {
       await onSave(draft);
       if (mountedRef.current) setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
@@ -415,13 +420,13 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   function onDiscardDraft(id: string) {
-    setDraftError((prev) => (prev?.draftId === id ? null : prev));
+    clearDraftError(id);
     setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
   }
 
   /** Per-result remove (×) before save — drops the row from the draft. */
   function removeDraftResult(draftId: string, index: number) {
-    setDraftError(null);
+    clearDraftError(draftId);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId ? { ...d, edited: true, results: d.results.filter((_, i) => i !== index) } : d,
@@ -430,19 +435,19 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   function addDraftResult(draftId: string) {
-    setDraftError(null);
+    clearDraftError(draftId);
     setOcrDrafts((prev) => prev.map((d) => d.id === draftId && d.results.length < 30
       ? { ...d, edited: true, results: [...d.results, { testId: "", testName: "", value: "" }] }
       : d));
   }
 
   function updateDraft(id: string, patch: Partial<Omit<OcrDraft, "id" | "edited">>) {
-    setDraftError(null);
+    clearDraftError(id);
     setOcrDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch, edited: true } : d)));
   }
 
   function updateDraftResult(draftId: string, index: number, patch: Partial<OcrDraftResult>) {
-    setDraftError(null);
+    clearDraftError(draftId);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId

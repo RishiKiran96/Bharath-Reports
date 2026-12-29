@@ -273,6 +273,21 @@ export function search(query: string): CatalogTest[] {
   return scored.sort((a, b) => a.score - b.score).map((s) => s.t);
 }
 
+/**
+ * Find the catalog entry whose name or alias exactly equals `text`
+ * (case/punctuation/spacing-insensitive). Exact names win over aliases.
+ * Partial or unknown text returns undefined — typed text must never be
+ * silently coerced to an inexact catalog entry (uniformity).
+ */
+export function exactCatalogMatch(text: string): CatalogTest | undefined {
+  const q = normalize(text);
+  if (!q) return undefined;
+  return (
+    TEST_CATALOG.find((t) => normalize(t.name) === q) ??
+    TEST_CATALOG.find((t) => t.aliases.some((a) => normalize(a) === q))
+  );
+}
+
 /** Find the exact catalog entry by its stable id. */
 export function byId(id: string): CatalogTest | undefined {
   return TEST_CATALOG.find((t) => t.id === id);

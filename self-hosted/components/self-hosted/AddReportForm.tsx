@@ -11,7 +11,7 @@
 // State is local; the parent submits via onSubmit(payload) (POST or PUT).
 
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { TEST_CATALOG, byId, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { TEST_CATALOG, byId, exactCatalogMatch, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
 import { dateIso } from "./format";
 import { TestSelect } from "./TestSelect";
 import { t } from "@/lib/i18n/strings";
@@ -146,8 +146,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     // that appears dead. Partial/unknown text still requires a pick below.
     const resolved = meaningful.map((r) => {
       if (initial || r.testId) return r;
-      const q = r.testName.trim().toLowerCase();
-      const match = TEST_CATALOG.find((test) => test.name.toLowerCase() === q || test.aliases.some((a) => a.toLowerCase() === q));
+      const match = exactCatalogMatch(r.testName);
       if (!match) return r;
       return { ...r, testId: match.id, testName: match.name, unit: r.unit.trim() ? r.unit : match.unit, referenceRange: r.referenceRange.trim() ? r.referenceRange : match.referenceRange };
     });

@@ -7,9 +7,35 @@ import { test, beforeEach, afterEach } from "node:test";
 import {
   byId,
   deriveReportTitleForTests,
+  exactCatalogMatch,
   isSanityWarning,
 } from "../../lib/data/tests-catalog.ts";
 import { t, englishKeys } from "../../lib/i18n/strings.ts";
+
+// ── exactCatalogMatch: typed exact names resolve on Save (issue #14) ──
+
+test("exactCatalogMatch: exact canonical names and aliases resolve, case-insensitively", () => {
+  assert.equal(exactCatalogMatch("Hemoglobin")?.id, "hemoglobin");
+  assert.equal(exactCatalogMatch("  hemoglobin ")?.id, "hemoglobin");
+  assert.equal(exactCatalogMatch("Hb")?.id, "hemoglobin");
+  assert.equal(exactCatalogMatch("hba1c")?.id, "hba1c");
+});
+
+test("exactCatalogMatch: punctuation/spacing variants resolve (not just lowercase equality)", () => {
+  // "Hb A1c" / "Non-HDL" never equal a catalog string under plain
+  // toLowerCase() === comparison, so the old hand-rolled check missed them.
+  assert.equal(exactCatalogMatch("Hb A1c")?.id, "hba1c");
+  assert.equal(exactCatalogMatch("Non-HDL")?.id, "non_hdl");
+  assert.equal(exactCatalogMatch("non hdl")?.id, "non_hdl");
+});
+
+test("exactCatalogMatch: partial, unknown and empty text never resolve", () => {
+  assert.equal(exactCatalogMatch("hemoglob"), undefined);
+  assert.equal(exactCatalogMatch("Hemoglobin A1"), undefined);
+  assert.equal(exactCatalogMatch("not a real test"), undefined);
+  assert.equal(exactCatalogMatch(""), undefined);
+  assert.equal(exactCatalogMatch("   "), undefined);
+});
 
 // ── Panel-derived titles ─────────────────────────────────────────
 
