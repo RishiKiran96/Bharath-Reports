@@ -11,7 +11,7 @@
 // State is local; the parent submits via onSubmit(payload) (POST or PUT).
 
 import { useId, useMemo, useState, type FormEvent } from "react";
-import { TEST_CATALOG, byId, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
+import { TEST_CATALOG, byId, exactCatalogMatch, isSanityWarning, deriveReportTitleForTests, type CatalogTest } from "@/lib/data/tests-catalog";
 import { dateIso } from "./format";
 import { TestSelect } from "./TestSelect";
 import { t } from "@/lib/i18n/strings";
@@ -138,8 +138,19 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
     const meaningful = rows.filter(
       (r) => r.testId !== "" || r.testName.trim() !== "" || r.value.trim() !== "" || r.unit.trim() !== "" || r.referenceRange.trim() !== "",
     );
-    if (meaningful.length === 0) return;
-    if (meaningful.some((r) => (!initial && (!r.testId || !byId(r.testId))) || !r.testName.trim() || !r.value.trim())) {
+    if (meaningful.length === 0) { setSaveError(t("error.pickTests")); return; }
+    // A row whose typed text exactly matches a catalog name/alias (but was
+    // never picked from the list) still resolves to that catalog entry —
+    // uniformity holds (canonical id + name), and filling the form by typing
+    // the exact test name saves instead of stranding the user on a button
+    // that appears dead. Partial/unknown text still requires a pick below.
+    const resolved = meaningful.map((r) => {
+      if (initial || r.testId) return r;
+      const match = exactCatalogMatch(r.testName);
+      if (!match) return r;
+      return { ...r, testId: match.id, testName: match.name, unit: r.unit.trim() ? r.unit : match.unit, referenceRange: r.referenceRange.trim() ? r.referenceRange : match.referenceRange };
+    });
+    if (resolved.some((r) => (!initial && (!r.testId || !byId(r.testId))) || !r.testName.trim() || !r.value.trim())) {
       setSaveError(t("error.pickTests"));
       return;
     }
@@ -149,7 +160,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
       reportDate,
       ...(labName.trim() ? { labName: labName.trim() } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
-      results: meaningful.map((r) => ({
+      results: resolved.map((r) => ({
         testId: r.testId,
         testName: r.testName,
         value: r.value.trim(),
@@ -161,7 +172,6 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
 
   const titleTests = rows.filter((r) => r.testId).map((r) => r.testId);
   const willSave = titleTests.length > 0 ? deriveReportTitleForTests(titleTests) : "";
-  const valid = !busy && reportDate && rows.some((r) => (r.testId || (initial && r.testName.trim())) && r.value.trim());
 
   return (
     <form className="app-form" onSubmit={handleSubmit} noValidate>
@@ -220,6 +230,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
                       if (t2) pickTest(row.key, t2);
                       else patchRow(row.key, { testId: "", testName: "", unit: "", referenceRange: "", unitAuto: false, rangeAuto: false });
                     }}
+                    onQueryChange={(q) => patchRow(row.key, { testName: q })}
                   />}
                 </div>
                 <div className="result-row__cell">
@@ -300,7 +311,7 @@ export function AddReportForm({ busy, onSubmit, onCancel, initial }: AddReportFo
       {saveError && <p className="field__hint field__hint--error" role="alert">{saveError}</p>}
 
       <div className="form-actions">
-        <button className="button button--primary app-card__submit" type="submit" disabled={!valid}>
+        <button className="button button--primary app-card__submit" type="submit" disabled={busy}>
           {busy ? t("form.saving") : t("form.save")}
         </button>
         <button className="button app-card__submit" type="button" onClick={onCancel} disabled={busy}>

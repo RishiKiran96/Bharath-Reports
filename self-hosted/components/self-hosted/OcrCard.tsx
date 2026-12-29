@@ -170,7 +170,10 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   const [ocrDrafts, setOcrDrafts] = useState<OcrDraft[]>([]);
   const [processing, setProcessing] = useState(false);
   const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
-  const [draftError, setDraftError] = useState<string | null>(null);
+  // Save failures are per-draft and render inside that draft's card, beside
+  // its Save button — a single page-top message is off-screen on mobile by
+  // the time the user taps Save at the bottom of a long draft.
+  const [draftError, setDraftError] = useState<{ draftId: string; message: string } | null>(null);
   const previewUrls = useRef<Set<string>>(new Set());
   const filesRef = useRef<Map<string, File>>(new Map());
   // Current OCR run controller. Aborted on unmount (logout/session reset /
@@ -369,53 +372,61 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     if (files.length > 0) onOcrFiles(files);
   }
 
+  /** Clear only this draft's save error; another draft's error stays visible. */
+  function clearDraftError(draftId: string) {
+    setDraftError((prev) => (prev?.draftId === draftId ? null : prev));
+  }
+
   async function saveDraft(id: string) {
     const draft = ocrDrafts.find((d) => d.id === id);
     if (!draft) return;
     if (draft.results.length === 0 || draft.results.some((r) => !r.testId || !byId(r.testId))) {
-      setDraftError(t("error.pickTests"));
+      setDraftError({ draftId: id, message: t("error.pickTests") });
       return;
     }
     if (draft.results.some((r) => !r.value.trim())) {
-      setDraftError(t("ocr.error.emptyValue"));
+      setDraftError({ draftId: id, message: t("ocr.error.emptyValue") });
       return;
     }
     if (draft.source && draft.results.some((r) => !r.unit?.trim())) {
-      setDraftError(t("ocr.error.deviceUnit"));
+      setDraftError({ draftId: id, message: t("ocr.error.deviceUnit") });
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.reportDate) || draft.reportDate > dateIso(0)) {
-      setDraftError(t("ocr.error.badDate"));
+      setDraftError({ draftId: id, message: t("ocr.error.badDate") });
       return;
     }
     if (draft.measurementTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.measurementTime)) {
-      setDraftError(t("ocr.error.badTime"));
+      setDraftError({ draftId: id, message: t("ocr.error.badTime") });
       return;
     }
     setSavingDraftId(id);
-    setDraftError(null);
+    clearDraftError(id);
     try {
       await onSave(draft);
       if (mountedRef.current) setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
     } catch (e) {
       if (!mountedRef.current) return;
-      setDraftError(
-        e instanceof ApiClientError && e.status === 401
-          ? t("ocr.error.session")
-          : t("ocr.draft.saveError"),
-      );
+      setDraftError({
+        draftId: id,
+        message:
+          e instanceof ApiClientError && e.status === 401
+            ? t("ocr.error.session")
+            : t("ocr.draft.saveError"),
+      });
     } finally {
       if (mountedRef.current) setSavingDraftId(null);
     }
   }
 
   function onDiscardDraft(id: string) {
+    clearDraftError(id);
     setOcrDrafts((prev) => prev.filter((d) => d.id !== id));
   }
 
   /** Per-result remove (×) before save — drops the row from the draft. */
   function removeDraftResult(draftId: string, index: number) {
-    setDraftError(null);
+    clearDraftError(draftId);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId ? { ...d, edited: true, results: d.results.filter((_, i) => i !== index) } : d,
@@ -424,19 +435,19 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   }
 
   function addDraftResult(draftId: string) {
-    setDraftError(null);
+    clearDraftError(draftId);
     setOcrDrafts((prev) => prev.map((d) => d.id === draftId && d.results.length < 30
       ? { ...d, edited: true, results: [...d.results, { testId: "", testName: "", value: "" }] }
       : d));
   }
 
   function updateDraft(id: string, patch: Partial<Omit<OcrDraft, "id" | "edited">>) {
-    setDraftError(null);
+    clearDraftError(id);
     setOcrDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch, edited: true } : d)));
   }
 
   function updateDraftResult(draftId: string, index: number, patch: Partial<OcrDraftResult>) {
-    setDraftError(null);
+    clearDraftError(draftId);
     setOcrDrafts((prev) =>
       prev.map((d) =>
         d.id === draftId
@@ -491,7 +502,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         </label>
       </div>}
       </div>
-      {(ocrQueue.length>0||ocrDrafts.length>0||draftError)&&<div className="report-intake__body">
+      {(ocrQueue.length>0||ocrDrafts.length>0)&&<div className="report-intake__body">
       <div className="ocr-actions">
         <button
           className="button button--primary"
@@ -558,8 +569,6 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           })}
         </ul>
       )}
-
-      {draftError && <p className="field__hint field__hint--error" role="alert">{draftError}</p>}
 
       {ocrDrafts.length > 0 && (
         <div className="ocr-drafts" aria-label={t("ocr.drafts.label")}>
@@ -691,6 +700,8 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                 </div>
 
                 {d.source && <button className="button" type="button" onClick={() => addDraftResult(d.id)} disabled={d.results.length >= 30 || savingDraftId === d.id}>{t("form.addRow")}</button>}
+
+                {draftError?.draftId === d.id && <p className="field__hint field__hint--error" role="alert">{draftError.message}</p>}
 
                 <div className="draft-card__actions">
                   <button

@@ -24,6 +24,12 @@ type TestSelectProps = {
   clearAria?: string;
   /** Called with the picked catalog entry, or null when the selection is cleared. */
   onChange: (test: CatalogTest | null) => void;
+  /**
+   * Called with the in-progress typed text (before any pick). Lets the parent
+   * keep the row's free-text name in sync so an exactly-typed catalog name can
+   * be resolved on submit instead of stranding the user with a dead button.
+   */
+  onQueryChange?: (query: string) => void;
 };
 
 const MAX_SUGGESTIONS = 8;
@@ -38,6 +44,7 @@ export function TestSelect({
   changeAria,
   clearAria,
   onChange,
+  onQueryChange,
 }: TestSelectProps) {
   const listboxId = useId();
 
@@ -118,7 +125,7 @@ export function TestSelect({
           aria-labelledby={labelledBy}
           placeholder={placeholder}
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setOpen(true); setActiveIndex(-1); }}
+          onChange={(e) => { setQuery(e.target.value); onQueryChange?.(e.target.value); setOpen(true); setActiveIndex(-1); }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
           autoComplete="off"
