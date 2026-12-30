@@ -312,6 +312,18 @@
   background: transparent;
 }
 
+.admin-btn--danger {
+  background: var(--admin-danger);
+  border-color: var(--admin-danger);
+  color: #fff;
+}
+
+.admin-btn--danger:hover:not(:disabled) {
+  background: var(--admin-danger);
+  border-color: var(--admin-danger);
+  filter: brightness(1.1);
+}
+
 .admin-icon-btn {
   display: inline-flex;
   align-items: center;

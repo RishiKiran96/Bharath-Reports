@@ -146,6 +146,35 @@ it('lists, filters and updates feedback, exports CSV and records admin audit', a
   } finally { await app.close(); await db.end(); }
 });
 
+it('deletes feedback for admins, audits it, and leaves other feedback intact', async () => {
+  const { db, app, origin, secret } = await setup();
+  try {
+    const { cookie, headers } = await login(app, origin, secret);
+    const cookies = { '__Host-br_admin': cookie };
+    const doomed = randomUUID();
+    const kept = randomUUID();
+    await db.query("INSERT INTO br.product_feedback(id,page,category,message,created_at) VALUES ($1,'home','suggestion','Delete me',now())", [doomed]);
+    await db.query("INSERT INTO br.product_feedback(id,page,category,message,created_at) VALUES ($1,'all','problem','Keep me',now())", [kept]);
+
+    const unauthenticated = await app.inject({ method: 'DELETE', url: `/api/v1/admin/feedback/${doomed}`, headers, payload: {} });
+    expect(unauthenticated.statusCode).toBe(401);
+
+    const deleted = await app.inject({ method: 'DELETE', url: `/api/v1/admin/feedback/${doomed}`, headers, cookies, payload: {} });
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toMatchObject({ deleted: true, id: doomed });
+    expect((await db.query('SELECT id FROM br.product_feedback WHERE id=$1', [doomed])).rows).toEqual([]);
+    expect((await db.query('SELECT id FROM br.product_feedback WHERE id=$1', [kept])).rows).toHaveLength(1);
+
+    const audit = (await db.query("SELECT action FROM br.admin_audit_log WHERE action='feedback.delete'")).rows;
+    expect(audit).toHaveLength(1);
+
+    const missing = await app.inject({ method: 'DELETE', url: `/api/v1/admin/feedback/${randomUUID()}`, headers, cookies, payload: {} });
+    expect(missing.statusCode).toBe(404);
+    const again = await app.inject({ method: 'DELETE', url: `/api/v1/admin/feedback/${doomed}`, headers, cookies, payload: {} });
+    expect(again.statusCode).toBe(404);
+  } finally { await app.close(); await db.end(); }
+});
+
 it('optionally creates a GitHub issue only after explicit confirmation', async () => {
   const { db, app, origin, secret } = await setup({ GITHUB_TOKEN: 'test-token', GITHUB_REPO: 'owner/repo' });
   const createdIssues: Array<{ title: string; body: string }> = [];
