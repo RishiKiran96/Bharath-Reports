@@ -17,6 +17,8 @@ GitHub `main` is the canonical application source. The production web app and AP
 
 Use Node.js 22.13 or newer. The self-hosted environment example contains placeholders only. See [self-hosted documentation](self-hosted/docs/self-hosting/) for architecture and test setup. The API tests run from `self-hosted/api`.
 
+Start the command sequence below at the repository root: the first command (`cd self-hosted`) moves into the self-hosted app, and the later `cd api` is relative to `self-hosted`.
+
 ```bash
 cd self-hosted
 npm ci
