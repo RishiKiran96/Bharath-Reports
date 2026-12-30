@@ -21,6 +21,19 @@ export function safeIssueLabel(text: string): string {
 const GENERIC_TITLE_TEXT = 'Feedback (see sanitized body)';
 const TITLE_MAX_LENGTH = 80;
 
+// The classifier's privacy-safe public representation of feedback, or ''
+// when it is empty, the generic placeholder, or only redaction tokens.
+// Callers must treat '' as "no usable summary": automated posting must
+// not fall back to the raw feedback text, which regex sanitization
+// cannot make privacy-safe (names, addresses and medical details pass).
+export function usablePublicSummary(text: string | null | undefined): string {
+  if (!text) return '';
+  const plain = sanitizeForPublicIssue(text).trim();
+  if (!plain || plain.toLowerCase() === GENERIC_TITLE_TEXT.toLowerCase()) return '';
+  if (!plain.replace(/\[(?:redacted[^\]]*|link removed)\]/g, '').trim()) return '';
+  return plain;
+}
+
 // Single-line, public-safe title text from feedback, or '' when nothing
 // usable remains (empty, the classifier's generic placeholder, or only
 // redaction placeholders such as "[redacted-email]").

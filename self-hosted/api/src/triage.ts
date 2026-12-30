@@ -3,7 +3,7 @@ import type { AppConfig } from './config.js';
 import { formatAgentModelRef } from './config.js';
 import type { DbPool } from './db.js';
 import { createGithubIssue, resolveGithubAuthToken } from './github.js';
-import { feedbackIssueTitle, safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
+import { feedbackIssueTitle, safeIssueLabel, sanitizeForPublicIssue, usablePublicSummary } from './sanitize.js';
 
 // Automated feedback ingestion + triage (DB-backed persistent queue).
 // Order matters for privacy: deterministic screening runs first and
@@ -276,6 +276,19 @@ async function createIssueForRow(
   plan: IssuePlan,
   messageHash: string,
 ): Promise<void> {
+  // Automated issues are summary-only: the classifier summary is the
+  // privacy boundary. Regex-sanitized raw feedback is not safe to post
+  // (names, addresses, medical details pass through), so without a
+  // usable summary the row goes to private review instead of posting.
+  const summary = usablePublicSummary(plan.summary);
+  if (!summary) {
+    await finalize(db, row.id, {
+      status: 'needs_review', category: plan.category, confidence: plan.confidence,
+      reason: 'no_usable_summary', severity: plan.severity, summary: plan.summary,
+      classifierModel: config.triageModel, messageHash,
+    });
+    return;
+  }
   const token = await resolveGithubAuthToken(config);
   if (!token || !config.githubRepo) {
     await finalize(db, row.id, {
@@ -300,12 +313,9 @@ async function createIssueForRow(
   const labels = plan.category === 'bug'
     ? ['feedback', ...(authorized ? ['kattappa:queued', 'kattappa:authorized'] : []), `severity:${plan.severity}`, 'auto-triaged']
     : ['feedback', 'backlog', `severity:${plan.severity}`, 'auto-triaged'];
-  const title = feedbackIssueTitle([plan.summary, row.message], row.category, row.page);
-  const sanitizedMessage = sanitizeForPublicIssue(row.message);
-  const sanitizedSummary = sanitizeForPublicIssue(plan.summary).trim();
+  const title = feedbackIssueTitle([summary], row.category, row.page);
   const body = [
-    sanitizedMessage || sanitizedSummary || 'Feedback (see sanitized body)',
-    ...(sanitizedSummary && sanitizedSummary !== sanitizedMessage ? ['', `Summary: ${sanitizedSummary}`] : []),
+    summary,
     '',
     '---',
     `Submitted: ${new Date(row.created_at).toISOString()}`,
@@ -487,7 +497,7 @@ export async function flushBatchedFeedback(db: DbPool, config: AppConfig): Promi
           category: 'bug',
           severity: (row.severity === 'critical' || row.severity === 'high' || row.severity === 'medium' || row.severity === 'low') ? row.severity : 'low',
           confidence: row.triage_confidence ?? 0.8,
-          summary: row.triage_summary ?? sanitizeForPublicIssue(row.message),
+          summary: row.triage_summary ?? '',
         },
         row.message_hash ?? normalizeMessageHash(row.message),
       );

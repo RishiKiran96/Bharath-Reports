@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { feedbackIssueTitle, issueTitleText } from '../src/sanitize.js';
+import { feedbackIssueTitle, issueTitleText, usablePublicSummary } from '../src/sanitize.js';
 
 describe('feedbackIssueTitle', () => {
   it('uses the feedback text, collapsed to one line and sanitized', () => {
@@ -19,6 +19,14 @@ describe('feedbackIssueTitle', () => {
     expect(title.endsWith('…')).toBe(true);
     expect(title.length).toBeLessThanOrEqual('[Feedback] '.length + 81);
     expect(title).not.toContain('\n');
+  });
+
+  it('treats empty, generic-placeholder and redaction-only summaries as unusable', () => {
+    expect(usablePublicSummary('')).toBe('');
+    expect(usablePublicSummary(null)).toBe('');
+    expect(usablePublicSummary('Feedback (see sanitized body)')).toBe('');
+    expect(usablePublicSummary('[redacted-email]')).toBe('');
+    expect(usablePublicSummary('Login hangs, mail person@example.test')).toBe('Login hangs, mail [redacted-email]');
   });
 
   it('falls back to category and page when no usable text remains', () => {

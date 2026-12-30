@@ -179,6 +179,31 @@ it('optionally creates a GitHub issue only after explicit confirmation', async (
   } finally { fetchSpy.mockRestore(); await app.close(); await db.end(); }
 });
 
+it('manually creating an issue omits the generic placeholder summary from the posted body', async () => {
+  const { db, app, origin, secret } = await setup({ GITHUB_TOKEN: 'test-token', GITHUB_REPO: 'owner/repo' });
+  const createdIssues: Array<{ title: string; body: string }> = [];
+  const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
+    if (String(url).includes('api.github.com')) {
+      const payload: { title: string; body: string } = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      createdIssues.push(payload);
+      return Response.json({ html_url: 'https://github.com/owner/repo/issues/9', number: 9 }, { status: 201 });
+    }
+    return Response.json({}, { status: 200 });
+  });
+  try {
+    const { cookie, headers } = await login(app, origin, secret);
+    const id = randomUUID();
+    await db.query("INSERT INTO br.product_feedback(id,page,category,message,triage_summary,created_at) VALUES ($1,'all','problem','Reports page crashes every time I open it on my phone','Feedback (see sanitized body)',now())", [id]);
+    const created = await app.inject({ method: 'POST', url: `/api/v1/admin/feedback/${id}/github`, headers, cookies: { '__Host-br_admin': cookie }, payload: { confirm: true } });
+    expect(created.statusCode).toBe(200);
+    expect(createdIssues).toHaveLength(1);
+    expect(createdIssues[0].title).toBe('[Feedback] Reports page crashes every time I open it on my phone');
+    expect(createdIssues[0].body).toContain('Reports page crashes every time I open it on my phone');
+    expect(createdIssues[0].body).not.toContain('Summary: Feedback (see sanitized body)');
+    expect(createdIssues[0].body).not.toContain('Feedback (see sanitized body)');
+  } finally { fetchSpy.mockRestore(); await app.close(); await db.end(); }
+});
+
 it('configures OpenCode Go fallbacks separately from primary agent models', async () => {
   const { db, app, origin, secret } = await setup();
   try {
