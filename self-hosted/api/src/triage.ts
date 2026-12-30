@@ -3,7 +3,7 @@ import type { AppConfig } from './config.js';
 import { formatAgentModelRef } from './config.js';
 import type { DbPool } from './db.js';
 import { createGithubIssue, resolveGithubAuthToken } from './github.js';
-import { safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
+import { feedbackIssueTitle, safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
 
 // Automated feedback ingestion + triage (DB-backed persistent queue).
 // Order matters for privacy: deterministic screening runs first and
@@ -300,9 +300,12 @@ async function createIssueForRow(
   const labels = plan.category === 'bug'
     ? ['feedback', ...(authorized ? ['kattappa:queued', 'kattappa:authorized'] : []), `severity:${plan.severity}`, 'auto-triaged']
     : ['feedback', 'backlog', `severity:${plan.severity}`, 'auto-triaged'];
-  const title = `[Feedback] ${safeIssueLabel(row.category)} on ${safeIssueLabel(row.page)}`;
+  const title = feedbackIssueTitle([plan.summary, row.message], row.category, row.page);
+  const sanitizedMessage = sanitizeForPublicIssue(row.message);
+  const sanitizedSummary = sanitizeForPublicIssue(plan.summary).trim();
   const body = [
-    plan.summary || sanitizeForPublicIssue(row.message),
+    sanitizedMessage || sanitizedSummary || 'Feedback (see sanitized body)',
+    ...(sanitizedSummary && sanitizedSummary !== sanitizedMessage ? ['', `Summary: ${sanitizedSummary}`] : []),
     '',
     '---',
     `Submitted: ${new Date(row.created_at).toISOString()}`,

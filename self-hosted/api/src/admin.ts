@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 import { formatAgentModelRef } from './config.js';
 import { readFeedbackResolution } from './feedback-resolution.js';
 import { createGithubIssue, queueGithubIssue, resolveGithubAuthToken } from './github.js';
-import { safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
+import { feedbackIssueTitle, safeIssueLabel, sanitizeForPublicIssue } from './sanitize.js';
 import type { AppConfig } from './config.js';
 import type { DbPool } from './db.js';
 import { hashToken, hmacHex, newToken, safeEqualHex } from './crypto.js';
@@ -1102,9 +1102,12 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
       return reply.code(502).send(err('github_error'));
     }
     if (!githubAuthToken || !config.githubRepo) return reply.code(503).send(err('github_unavailable'));
-    const title = `[Feedback] ${safeIssueLabel(existing.category)} on ${safeIssueLabel(existing.page)}`;
+    const title = feedbackIssueTitle([existing.triage_summary ?? '', existing.message], existing.category, existing.page);
+    const sanitizedMessage = sanitizeForPublicIssue(existing.message);
+    const sanitizedSummary = sanitizeForPublicIssue(existing.triage_summary ?? '').trim();
     const body = [
-      sanitizeForPublicIssue(existing.message),
+      sanitizedMessage || sanitizedSummary || 'Feedback (see sanitized body)',
+      ...(sanitizedSummary && sanitizedSummary !== sanitizedMessage ? ['', `Summary: ${sanitizedSummary}`] : []),
       '',
       '---',
       `Submitted: ${new Date(existing.created_at).toISOString()}`,

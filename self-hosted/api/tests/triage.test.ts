@@ -145,11 +145,26 @@ it('auto-creates a sanitized issue and authorizes a confident routine bug', asyn
     expect(calls.issues[0].labels).toContain('severity:high');
     expect(calls.issues[0].labels).toContain('kattappa:queued');
     expect(calls.issues[0].labels).toContain('auto-triaged');
+    expect(calls.issues[0].title).toBe('[Feedback] Login button hangs on mobile, contact [redacted-email]');
+    expect(calls.issues[0].body).toContain('Login button spins forever on my phone when I tap it repeatedly');
     expect(calls.issues[0].body).toContain('Login button hangs on mobile');
     expect(calls.issues[0].body).toContain('Agent model: opencode-go/muse-ember-1.1');
     expect(calls.issues[0].body).toContain('Review model: codex/gpt-6.2-sol');
     expect(calls.issues[0].body).not.toContain('person@example.test');
     expect(calls.issues[0].body).toContain('[redacted-email]');
+  } finally { spy.mockRestore(); await app.close(); await db.end(); }
+});
+
+it('uses the sanitized feedback text as the title when the classifier summary is generic', async () => {
+  const { db, config, app } = await setup();
+  const { calls, spy } = mockFetch(() => bugVerdict({ summary: '' }));
+  try {
+    const id = await insertFeedback(db, 'Reports page crashes every time I open it on my phone');
+    await processNextFeedback(db, config);
+    expect((await triageRow(db, id)).github_issue_number).toBe(101);
+    expect(calls.issues).toHaveLength(1);
+    expect(calls.issues[0].title).toBe('[Feedback] Reports page crashes every time I open it on my phone');
+    expect(calls.issues[0].body).toContain('Reports page crashes every time I open it on my phone');
   } finally { spy.mockRestore(); await app.close(); await db.end(); }
 });
 
