@@ -145,11 +145,78 @@ it('auto-creates a sanitized issue and authorizes a confident routine bug', asyn
     expect(calls.issues[0].labels).toContain('severity:high');
     expect(calls.issues[0].labels).toContain('kattappa:queued');
     expect(calls.issues[0].labels).toContain('auto-triaged');
+    expect(calls.issues[0].title).toBe('[Feedback] Login button hangs on mobile, contact [redacted-email]');
+    // Automated issues are summary-only: the raw feedback message is never posted.
+    expect(calls.issues[0].body).not.toContain('Login button spins forever on my phone when I tap it repeatedly');
     expect(calls.issues[0].body).toContain('Login button hangs on mobile');
     expect(calls.issues[0].body).toContain('Agent model: opencode-go/muse-ember-1.1');
     expect(calls.issues[0].body).toContain('Review model: codex/gpt-6.2-sol');
     expect(calls.issues[0].body).not.toContain('person@example.test');
     expect(calls.issues[0].body).toContain('[redacted-email]');
+  } finally { spy.mockRestore(); await app.close(); await db.end(); }
+});
+
+it('auto-created issue with a valid summary does not expose personal/medical detail from the raw message', async () => {
+  const { db, config, app } = await setup();
+  const { calls, spy } = mockFetch(() => bugVerdict({ summary: 'Reports page crashes on open' }));
+  try {
+    const id = await insertFeedback(db, 'My name is Ravi Kumar from Chennai and my diabetes report crashes every time I open it');
+    await processNextFeedback(db, config);
+    expect((await triageRow(db, id)).github_issue_number).toBe(101);
+    expect(calls.issues).toHaveLength(1);
+    expect(calls.issues[0].title).toBe('[Feedback] Reports page crashes on open');
+    expect(calls.issues[0].body).toContain('Reports page crashes on open');
+    expect(calls.issues[0].title).not.toContain('Ravi Kumar');
+    expect(calls.issues[0].body).not.toContain('Ravi Kumar');
+    expect(calls.issues[0].body).not.toContain('Chennai');
+    expect(calls.issues[0].body).not.toContain('diabetes');
+    expect(calls.issues[0].body).not.toContain('My name is Ravi Kumar from Chennai and my diabetes report crashes every time I open it');
+  } finally { spy.mockRestore(); await app.close(); await db.end(); }
+});
+
+it('withholds empty-summary feedback from automatic posting, then admin-confirmed issue uses sanitized text without the placeholder summary', async () => {
+  const { db, config, app, origin, secret } = await setup();
+  const { calls, spy } = mockFetch(() => bugVerdict({ summary: '' }));
+  try {
+    const id = await insertFeedback(db, 'My name is Ravi Kumar from Chennai and my diabetes report crashes every time I open it');
+    const reportsId = await insertFeedback(db, 'Reports page crashes every time I open it on my phone');
+    await processNextFeedback(db, config);
+    await processNextFeedback(db, config);
+    // No usable summary: neither row is auto-posted, so no issue body can
+    // carry the raw message or the generic placeholder summary.
+    expect(calls.issues).toHaveLength(0);
+    for (const rowId of [id, reportsId]) {
+      const row = await triageRow(db, rowId);
+      expect(row.triage_status).toBe('needs_review');
+      expect(row.triage_reason).toBe('no_usable_summary');
+      expect(row.github_issue_number).toBeNull();
+    }
+
+    // After explicit admin review, the manual issue may use the sanitized
+    // feedback text as its title, with no placeholder Summary line.
+    const loginRes = await app.inject({
+      method: 'POST', url: '/api/v1/admin/auth/login', headers: { origin },
+      payload: { username: 'admin', password: 'correct horse battery staple' },
+    });
+    expect(loginRes.statusCode).toBe(202);
+    const mfaCookie = loginRes.cookies.find((c) => c.name === '__Host-br_admin_mfa')?.value;
+    const mfaRes = await app.inject({
+      method: 'POST', url: '/api/v1/admin/auth/mfa', headers: { origin },
+      cookies: { '__Host-br_admin_mfa': mfaCookie ?? '' },
+      payload: { code: totpCode(secret, Math.floor(Date.now() / 30_000)) },
+    });
+    expect(mfaRes.statusCode).toBe(200);
+    const cookie = mfaRes.cookies.find((c) => c.name === '__Host-br_admin')?.value ?? '';
+    const created = await app.inject({
+      method: 'POST', url: `/api/v1/admin/feedback/${reportsId}/github`, headers: { origin, 'content-type': 'application/json' },
+      cookies: { '__Host-br_admin': cookie }, payload: { confirm: true },
+    });
+    expect(created.statusCode).toBe(200);
+    expect(calls.issues).toHaveLength(1);
+    expect(calls.issues[0].title).toBe('[Feedback] Reports page crashes every time I open it on my phone');
+    expect(calls.issues[0].body).toContain('Reports page crashes every time I open it on my phone');
+    expect(calls.issues[0].body).not.toContain('Summary: Feedback (see sanitized body)');
+    expect(calls.issues[0].body).not.toContain('Feedback (see sanitized body)');
   } finally { spy.mockRestore(); await app.close(); await db.end(); }
 });
 
