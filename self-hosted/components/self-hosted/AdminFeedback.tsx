@@ -299,6 +299,21 @@ export default function AdminFeedback({
     }
   }
 
+  function applyDeleted(deleted: AdminFeedbackItem) {
+    setList((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== deleted.id),
+      total: Math.max(0, prev.total - 1),
+    }));
+    setSelected((prev) => (prev && prev.id === deleted.id ? null : prev));
+    if (!deleted.readAt) {
+      const next = Math.max(0, unreadRef.current - 1);
+      unreadRef.current = next;
+      setUnreadCount(next);
+      onUnreadCountChange(next);
+    }
+  }
+
   function openItem(item: AdminFeedbackItem) {
     setSelected(item);
     setReadError(null);
@@ -676,6 +691,7 @@ export default function AdminFeedback({
           client={client}
           onUnauthorized={onUnauthorized}
           onUpdated={applyUpdated}
+          onDeleted={applyDeleted}
           agentModels={agentCatalogue?.models ?? []}
           agentDefaults={agentCatalogue?.defaults ?? FALLBACK_DEFAULTS}
           onDefaultModelChange={(role, model) =>
@@ -754,6 +770,7 @@ function FeedbackDetail({
   client,
   onUnauthorized,
   onUpdated,
+  onDeleted,
   onClose,
   readError,
   agentModels,
@@ -764,6 +781,7 @@ function FeedbackDetail({
   client: ApiClient;
   onUnauthorized: () => void;
   onUpdated: (item: AdminFeedbackItem, wasUnread: boolean) => void;
+  onDeleted: (item: AdminFeedbackItem) => void;
   onClose: () => void;
   readError: string | null;
   agentModels: AdminModelOption[];
@@ -786,14 +804,19 @@ function FeedbackDetail({
   const [githubBusy, setGithubBusy] = useState(false);
   const [githubError, setGithubError] = useState<string | null>(null);
   const [githubMessage, setGithubMessage] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const saveAbortRef = useRef<AbortController | null>(null);
   const githubAbortRef = useRef<AbortController | null>(null);
+  const deleteAbortRef = useRef<AbortController | null>(null);
   const fieldId = useId();
 
   useEffect(() => {
     return () => {
       saveAbortRef.current?.abort();
       githubAbortRef.current?.abort();
+      deleteAbortRef.current?.abort();
     };
   }, []);
 
@@ -873,6 +896,30 @@ function FeedbackDetail({
     }
   }
 
+  async function deleteFeedback() {
+    if (deleting || saving || githubBusy) return;
+    deleteAbortRef.current?.abort();
+    const controller = new AbortController();
+    deleteAbortRef.current = controller;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await client.adminDeleteFeedback(item.id, controller.signal);
+      if (controller.signal.aborted) return;
+      setConfirmDelete(false);
+      onDeleted(item);
+    } catch (err: unknown) {
+      if (controller.signal.aborted) return;
+      if (isUnauthorizedError(err)) {
+        onUnauthorized();
+        return;
+      }
+      setDeleteError(adminErrorText(err));
+    } finally {
+      if (!controller.signal.aborted) setDeleting(false);
+    }
+  }
+
   const statusId = `${fieldId}-status`;
   const priorityId = `${fieldId}-priority`;
   const notesId = `${fieldId}-notes`;
@@ -926,7 +973,7 @@ function FeedbackDetail({
       <AdminModal
         title="Feedback details"
         onClose={onClose}
-        busy={saving || githubBusy}
+        busy={saving || githubBusy || deleting}
         wide
       >
         {readError && (
@@ -1181,6 +1228,27 @@ function FeedbackDetail({
             </p>
           )}
         </section>
+
+        <section className="admin-github" aria-labelledby={`${fieldId}-delete`}>
+          <h3 id={`${fieldId}-delete`}>Delete feedback</h3>
+          <p className="admin-github__status">
+            Permanently removes this feedback from the dashboard.
+            {item.githubIssueUrl ? " The linked GitHub issue is not deleted." : ""} This cannot be undone.
+          </p>
+          <div className="admin-filter-actions">
+            <button
+              type="button"
+              className="admin-btn admin-btn--danger"
+              onClick={() => {
+                setDeleteError(null);
+                setConfirmDelete(true);
+              }}
+              disabled={deleting || saving || githubBusy}
+            >
+              Delete feedback
+            </button>
+          </div>
+        </section>
       </AdminModal>
 
       {confirmGithub && (
@@ -1218,6 +1286,44 @@ function FeedbackDetail({
               disabled={githubBusy}
             >
               {githubBusy ? "Creating issue…" : "Create issue"}
+            </button>
+          </div>
+        </AdminModal>
+      )}
+
+      {confirmDelete && (
+        <AdminModal
+          title="Delete this feedback?"
+          onClose={() => {
+            if (!deleting) setConfirmDelete(false);
+          }}
+          busy={deleting}
+        >
+          <p>
+            This permanently deletes this feedback from the dashboard. This cannot be undone.
+            {item.githubIssueUrl ? " The linked GitHub issue will not be deleted." : ""}
+          </p>
+          {deleteError && (
+            <p className="admin-error" role="alert">
+              {deleteError}
+            </p>
+          )}
+          <div className="admin-modal__actions">
+            <button
+              type="button"
+              className="admin-btn admin-btn--ghost"
+              onClick={() => setConfirmDelete(false)}
+              disabled={deleting}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn--danger"
+              onClick={deleteFeedback}
+              disabled={deleting}
+            >
+              {deleting ? "Deleting…" : "Delete feedback"}
             </button>
           </div>
         </AdminModal>

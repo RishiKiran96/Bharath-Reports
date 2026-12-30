@@ -1085,6 +1085,21 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: { config: 
     return reply.send({ item: mapFeedback(updated!) });
   });
 
+  // Hard delete: feedback holds private user text, and the audit log keeps
+  // only the action/ID (never the message). A linked GitHub issue, if any,
+  // is a separate public record and is not touched.
+  app.delete('/api/v1/admin/feedback/:id', async (req, reply) => {
+    const admin = await requireAdmin(req, reply);
+    if (!admin) return;
+    const { id } = req.params as { id?: string };
+    if (!id || id.length > 100) return reply.code(400).send(err('bad_request'));
+    const existing = await loadFeedback(id);
+    if (!existing) return reply.code(404).send(err('not_found'));
+    await db.query('DELETE FROM br.product_feedback WHERE id = $1', [id]);
+    await auditAdmin(admin, req, 'feedback.delete', 'feedback', id, { issueNumber: existing.github_issue_number });
+    return reply.send({ deleted: true, id });
+  });
+
   app.post('/api/v1/admin/feedback/:id/github', async (req, reply) => {
     const admin = await requireAdmin(req, reply);
     if (!admin) return;

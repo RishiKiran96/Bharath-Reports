@@ -393,6 +393,13 @@ export class ApiClient {
     );
   }
 
+  adminDeleteFeedback(id: string, signal?: AbortSignal) {
+    return this.request<{ deleted: true; id: string }>(
+      `/admin/feedback/${encodeURIComponent(id)}`,
+      { method: "DELETE", json: {}, signal },
+    );
+  }
+
   adminAuthorizeAgent(id: string, signal?: AbortSignal) {
     return this.request<{ item: AdminFeedbackItem }>(
       `/admin/feedback/${encodeURIComponent(id)}/authorize-agent`,
