@@ -277,3 +277,23 @@ test("careT falls back to English for missing translations and interpolates vars
     delete g.window;
   }
 });
+
+test("glucose context label asks when the reading was taken in all languages", () => {
+  g.window = { localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } };
+  try {
+    setLanguage("en");
+    assert.equal(
+      careT("care.form.context"),
+      "When was this reading taken? (for example, before or after a meal)",
+    );
+    setLanguage("te");
+    assert.notEqual(careT("care.form.context"), "గ్లూకోస్ సందర్భం");
+    assert.ok(careT("care.form.context").includes("?"));
+    setLanguage("kn");
+    assert.notEqual(careT("care.form.context"), "ಗ್ಲೂಕೋಸ್ ಸಂದರ್ಭ");
+    assert.ok(careT("care.form.context").includes("?"));
+  } finally {
+    setLanguage("en");
+    delete g.window;
+  }
+});
