@@ -762,6 +762,115 @@ describe("OcrCard draft save flow", () => {
     expect(screen.queryByLabelText("Value for Hemoglobin")).toBeNull();
   });
 
+  it("Stop during the PDF body read takes effect promptly, and Retry then completes", async () => {
+    // The body read (file.arrayBuffer) runs AFTER the magic-byte slice test
+    // above, so parking the slice does not cover this arm of the race: a
+    // Stop here must still return to Waiting without waiting for the read.
+    const user = userEvent.setup();
+    const pdf = pdfFile();
+    let firstRead = true;
+    vi.spyOn(pdf, "arrayBuffer").mockImplementation(() => {
+      if (firstRead) {
+        firstRead = false;
+        return Promise.withResolvers<ArrayBuffer>().promise;
+      }
+      return Promise.resolve(new TextEncoder().encode(`%PDF-1.4\n${"x".repeat(11000)}`).buffer);
+    });
+    const extract = vi.fn(async () => ({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    }));
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input).not.toBeNull();
+    await user.upload(input!, pdf);
+    expect(await screen.findAllByText("Uploading…")).not.toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Waiting")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(extract).not.toHaveBeenCalled();
+    // The same in-memory file is still held, so Retry completes the read.
+    await user.click(screen.getByRole("button", { name: /Retry reading report\.pdf/i }));
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    expect(extract).toHaveBeenCalledTimes(1);
+  });
+
+  it("Stop during image decode takes effect promptly, without waiting for the image to load", async () => {
+    // Image preparation (FileReader -> Image decode) ignores the signal
+    // just like the PDF reads; an Image that never fires onload must not
+    // strand the item on Uploading… after Stop.
+    const realImage = window.Image;
+    const FakeImage = class {
+      width = 640;
+      height = 480;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      private _src = "";
+      set src(_v: string) {
+        // Never fires onload/onerror: decode stays parked.
+      }
+      get src() {
+        return this._src;
+      }
+    };
+    Object.defineProperty(window, "Image", { configurable: true, writable: true, value: FakeImage });
+    try {
+      const user = userEvent.setup();
+      const extract = vi.fn(async () => ({
+        rejected: false,
+        report: {
+          title: "Lab report",
+          reportDate: dateIso(0),
+          labName: null,
+          results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+        },
+      }));
+      const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+      const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+      await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+      const input = container.querySelector<HTMLInputElement>('input[accept="image/*"]:not([capture])');
+      expect(input).not.toBeNull();
+      await user.upload(input!, new File(["fake-png-bytes"], "lab-report.png", { type: "image/png" }));
+      expect(await screen.findAllByText("Uploading…")).not.toHaveLength(0);
+      await user.click(screen.getByRole("button", { name: "Stop" }));
+      expect(await screen.findByText("Waiting")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+      expect(extract).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("Value for Hemoglobin")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "Image", { configurable: true, writable: true, value: realImage });
+    }
+  });
+
+  it("extract that ignores the signal and rejects after Stop stays Waiting with Retry", async () => {
+    const user = userEvent.setup();
+    const parked = Promise.withResolvers<OcrExtractResponse>();
+    const extract = vi.fn(() => parked.promise);
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input).not.toBeNull();
+    await user.upload(input!, pdfFile());
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Waiting")).toBeInTheDocument();
+    parked.reject(new Error("late failure"));
+    await waitFor(() => expect(screen.queryByText("Reading…")).toBeNull());
+    // The late rejection must not surface as a failure or lose the Retry.
+    expect(screen.queryByText("Failed")).toBeNull();
+    expect(screen.queryByLabelText("Value for Hemoglobin")).toBeNull();
+    expect(screen.getByText("Waiting")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
+  });
+
   it("extract that ignores the signal and resolves after Stop writes no draft and returns to Waiting", async () => {
     const user = userEvent.setup();
     let resolveExtract!: (value: OcrExtractResponse) => void;
