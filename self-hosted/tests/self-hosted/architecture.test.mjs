@@ -272,10 +272,17 @@ test("OCR auto-starts on file selection with uploading status and no manual Read
   // run has claimed (ownership is claimed before the old run is aborted).
   assert.match(ocr, /!ownedIds\.has\(it\.id\) && \(it\.status === "uploading" \|\| it\.status === "reading"\)/);
   assert.match(ocr, /activeRunIdsRef\.current = ownedIds;[\s\S]*?runRef\.current\?\.\s*abort\(\)/);
-  assert.match(ocr, /ids\.includes\(it\.id\) && !activeRunIdsRef\.current\.has\(it\.id\)/);
+  assert.match(ocr, /ids\.includes\(it\.id\) && !ownedByNewerRun\.has\(it\.id\)/);
   // Uploading covers the whole preparation (magic check + base64), and an
   // abort mid-preparation cannot slip into extract() or a terminal status.
-  assert.match(ocr, /throwIfAborted\(\);[\s\S]*?base64 = await readRawBase64/);
+  // Signal-blind preparation awaits (and extract) are raced with the run
+  // signal so Stop takes effect promptly instead of only once the read
+  // settles; state updaters must not read the ownership ref lazily.
+  assert.match(ocr, /throwIfAborted\(\);[\s\S]*?base64 = await raceWithAbort\(readRawBase64/);
+  assert.match(ocr, /raceWithAbort\(startsWithPdfMagic\(file\), signal\)/);
+  assert.match(ocr, /raceWithAbort\(loadImage\(file\), signal\)/);
+  assert.match(ocr, /raceWithAbort\(extract\(base64, mimeType, signal\), signal\)/);
+  assert.match(ocr, /const ownedByNewerRun = isLatestRun \? new Set<string>\(\) : new Set\(activeRunIdsRef\.current\)/);
   // retryItem must not optimistically claim uploading (processItem owns
   // that transition); Waiting items get a batch-level recovery control
   // once no run is in flight instead of being silently re-enqueued.

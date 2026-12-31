@@ -82,6 +82,28 @@ function uid(): string {
   return globalThis.crypto?.randomUUID?.() ?? `ocr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+/**
+ * Race a signal-blind await (file slice/base64 reads, image decode, or an
+ * extract wrapper that ignores the signal) against the run's AbortSignal.
+ * Preparation steps never observe the signal themselves, so without this a
+ * Stop pressed mid-preparation only takes effect once the read happens to
+ * settle — the item sits on "Uploading…" with the file inputs still
+ * disabled and no Retry. Racing rejects promptly with AbortError; the
+ * underlying read finishes in the background and its late settlement is
+ * absorbed by the race (already settled, so no unhandled rejection).
+ */
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([promise, aborted]).finally(() => {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  });
+}
+
 function loadImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -269,9 +291,11 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       patchItem(id, { status: "uploading", message: undefined, errorCode: undefined });
     }
     try {
-      // Re-check after every await during preparation: an abort landing
-      // mid-preparation (e.g. in startsWithPdfMagic/readRawBase64/loadImage,
-      // which ignore the signal) must not fall through to extract() or to a
+      // Preparation awaits are raced with the signal (raceWithAbort) so an
+      // abort landing mid-preparation rejects promptly instead of waiting
+      // for a signal-blind read to settle; the re-checks after every await
+      // cover the race where the read settled just before the abort landed.
+      // Either way an abort must not fall through to extract() or to a
       // terminal status. Throwing AbortError routes through the catch below,
       // which returns the item to idle; the run finally does the same for
       // items never reached.
@@ -301,16 +325,16 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           }
           return;
         }
-        if (!(await startsWithPdfMagic(file))) {
+        if (!(await raceWithAbort(startsWithPdfMagic(file), signal))) {
           throwIfAborted();
           patchItem(id, { status: "error", message: t("ocr.badFile") });
           return;
         }
         throwIfAborted();
-        base64 = await readRawBase64(file);
+        base64 = await raceWithAbort(readRawBase64(file), signal);
         mimeType = "application/pdf";
       } else {
-        const img = await loadImage(file);
+        const img = await raceWithAbort(loadImage(file), signal);
         throwIfAborted();
         const downscaled = downscaleToJpeg(img, 1600);
         base64 = downscaled.base64;
@@ -324,9 +348,17 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       }
       throwIfAborted();
       patchItem(id, { status: "reading", message: undefined, errorCode: undefined });
-      const res = await extract(base64, mimeType, signal);
+      const res = await raceWithAbort(extract(base64, mimeType, signal), signal);
       // Late response after cancel/unmount/reset: never write stale state.
-      if (signal.aborted || runId !== runIdRef.current) return;
+      // A same-run Stop returns the item to Waiting here too (the extract
+      // settled just before the abort landed), instead of leaving it in
+      // "reading" for the run finally to rescue.
+      if (signal.aborted || runId !== runIdRef.current) {
+        if (signal.aborted && runId === runIdRef.current) {
+          patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+        }
+        return;
+      }
       if (res.rejected || !res.report) {
         patchItem(id, { status: "rejected", message: t("ocr.rejected") });
       } else {
@@ -342,7 +374,15 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         if (runId === runIdRef.current) patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
         return;
       }
-      if (signal.aborted || runId !== runIdRef.current) return;
+      if (signal.aborted || runId !== runIdRef.current) {
+        // Aborted mid-preparation/reading with a non-AbortError (a read or
+        // decode failure landing after Stop): same-run Stop still returns
+        // the item to Waiting with Retry rather than stranding it.
+        if (signal.aborted && runId === runIdRef.current) {
+          patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+        }
+        return;
+      }
       patchItem(id, {
         status: "error",
         message: friendlyOcrError(e),
@@ -389,23 +429,29 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     } finally {
       // Items left mid-flight by Stop — or never reached in this batch —
       // return to idle (Retry is offered) instead of spinning forever.
-      // The updater re-reads live ownership when it runs: it applies only
-      // to ids the live run does not own, so a stale run finishing after
-      // a superseding run claimed the same ids can never flip the live
+      // Snapshot live ownership synchronously here: state updaters may run
+      // eagerly or be deferred until render, possibly after ownership has
+      // changed, so reading the ref inside the updater could either skip
+      // this run's own stranded items (still claimed at eager time) or
+      // flip items a newer run has since claimed. The snapshot is taken
+      // before releasing our own claim, and a stale run keeps whatever a
+      // superseding run owned at unwind time — it can never flip the live
       // item back to Waiting.
+      const isLatestRun = runId === runIdRef.current;
+      const ownedByNewerRun = isLatestRun ? new Set<string>() : new Set(activeRunIdsRef.current);
+      // Only the latest run may clear the busy flag and release ownership
+      // — a stale run must not flip UI state after a newer run took over.
+      if (isLatestRun) {
+        activeRunIdsRef.current = new Set();
+        setProcessing(false);
+      }
       setOcrQueue((prev) =>
         prev.map((it) =>
-          ids.includes(it.id) && !activeRunIdsRef.current.has(it.id) && (it.status === "uploading" || it.status === "reading")
+          ids.includes(it.id) && !ownedByNewerRun.has(it.id) && (it.status === "uploading" || it.status === "reading")
             ? { ...it, status: "idle" as const, message: undefined, errorCode: undefined }
             : it,
         ),
       );
-      // Only the latest run may clear the busy flag and release ownership
-      // — a stale run must not flip UI state after a newer run took over.
-      if (runId === runIdRef.current) {
-        setProcessing(false);
-        activeRunIdsRef.current = new Set();
-      }
     }
   }
 
