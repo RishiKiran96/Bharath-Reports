@@ -235,7 +235,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       filesRef.current.set(id, f);
       const previewUrl = isPdf ? undefined : URL.createObjectURL(f);
       if (previewUrl) previewUrls.current.add(previewUrl);
-      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "uploading", previewUrl };
+      // Batch items behind the first are only queued: processItem patches
+      // the active item to "uploading" when its turn comes.
+      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "idle", previewUrl };
     });
     setOcrQueue((prev) => [...prev, ...items]);
     // Auto-start: selecting a photo/PDF begins processing right away.
@@ -260,6 +262,23 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       patchItem(id, { status: "uploading", message: undefined, errorCode: undefined });
     }
     try {
+      // Re-check after every await during preparation: an abort landing
+      // mid-preparation (e.g. in startsWithPdfMagic/readRawBase64/loadImage,
+      // which ignore the signal) must not fall through to extract() or to a
+      // terminal status. Throwing AbortError routes through the catch below,
+      // which returns the item to idle; the run finally does the same for
+      // items never reached.
+      const throwIfAborted = () => {
+        if (!signal.aborted && runId === runIdRef.current) return;
+        // Only a Stop of this very run (same run id, aborted signal) resets
+        // the item to idle/Waiting with Retry. A superseding run or an
+        // unmount bumped the run id: writing state then would clobber the
+        // new run (or a torn-down card), so stay silent.
+        if (signal.aborted && runId === runIdRef.current) {
+          patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+        }
+        throw new DOMException("Aborted", "AbortError");
+      };
       let base64: string;
       let mimeType: OcrMime;
       if (itemKind === "pdf") {
@@ -276,16 +295,16 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           return;
         }
         if (!(await startsWithPdfMagic(file))) {
-          if (!signal.aborted && runId === runIdRef.current) {
-            patchItem(id, { status: "error", message: t("ocr.badFile") });
-          }
+          throwIfAborted();
+          patchItem(id, { status: "error", message: t("ocr.badFile") });
           return;
         }
+        throwIfAborted();
         base64 = await readRawBase64(file);
         mimeType = "application/pdf";
       } else {
         const img = await loadImage(file);
-        if (signal.aborted || runId !== runIdRef.current) return;
+        throwIfAborted();
         const downscaled = downscaleToJpeg(img, 1600);
         base64 = downscaled.base64;
         mimeType = downscaled.mimeType;
@@ -296,7 +315,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           return;
         }
       }
-      if (signal.aborted || runId !== runIdRef.current) return;
+      throwIfAborted();
       patchItem(id, { status: "reading", message: undefined, errorCode: undefined });
       const res = await extract(base64, mimeType, signal);
       // Late response after cancel/unmount/reset: never write stale state.
@@ -556,7 +575,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         </div>
       )}
 
-      <p className="ocr-note" role={processing?"status":undefined}>{processing&&<strong>{ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : t("ocr.uploading")} </strong>}{reportT("privacy")}</p>
+      <p className="ocr-note" role="status">{processing&&<strong>{ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : ""} </strong>}{reportT("privacy")}</p>
       <details className="ocr-privacy-details"><summary>{t("ocr.title")}</summary><p className="ocr-note">{t("ocr.reassure")}</p></details>
 
       {ocrQueue.length > 0 && (
@@ -584,7 +603,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                   </button>
                 </span>
                 <span className="ocr-thumb__name" title={item.name}>{item.name}</span>
-                <span className={`ocr-status ocr-status--${item.status}`} role="status">
+                <span className={`ocr-status ocr-status--${item.status}`}>
                   {(item.status === "uploading" || item.status === "reading") && <span className="spinner" aria-hidden="true" />}
                   {item.status === "done" && <span aria-hidden="true">✓ </span>}
                   {(item.status === "error" || item.status === "rejected") && <span aria-hidden="true">✕ </span>}

@@ -3,7 +3,7 @@
 // OcrCard draft save, and TestSelect interaction. Runs under vitest+jsdom
 // with the dedicated root config (`npm run test:self-hosted-components`);
 // the "@" alias resolves to self-hosted/ there.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { AddReportForm, type ReportPayload } from "@/components/self-hosted/AddReportForm";
@@ -11,6 +11,26 @@ import { OcrCard, type OcrDraft } from "@/components/self-hosted/OcrCard";
 import { TestSelect } from "@/components/self-hosted/TestSelect";
 import { dateIso } from "@/components/self-hosted/format";
 import type { OcrExtractResponse } from "@/lib/api/client";
+
+// jsdom has no URL.createObjectURL; OcrCard makes a preview URL per photo.
+// Give images a stub and restore real (absent) behaviour after each test.
+beforeEach(() => {
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    writable: true,
+    value: () => "blob:fake-preview",
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    configurable: true,
+    writable: true,
+    value: () => undefined,
+  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  delete (URL as unknown as Record<string, unknown>).createObjectURL;
+  delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+});
 
 const PICK_TESTS_ERROR = "Pick a test from the list for every result before saving.";
 const EMPTY_VALUE_ERROR = "Enter a value for every result.";
@@ -491,7 +511,7 @@ describe("OcrCard draft save flow", () => {
     const user = userEvent.setup();
     let resolveExtract!: (value: OcrExtractResponse) => void;
     const extract = vi.fn(
-      (_imageBase64: string, _mimeType: string, _signal?: AbortSignal) =>
+      () =>
         new Promise<OcrExtractResponse>((resolve) => {
           resolveExtract = resolve;
         }),
@@ -521,8 +541,79 @@ describe("OcrCard draft save flow", () => {
     });
     expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
     expect(await screen.findByText("Ready to review")).toBeInTheDocument();
-    // Uploading is the pre-read status label (checked via i18n/architecture tests).
-    expect(screen.queryByText("Uploading…")).toBeNull();
+    await waitFor(() => expect(screen.queryByText("Uploading…")).toBeNull());
+  });
+
+  it("auto-starts from the photo input too (images, not only PDFs)", async () => {
+    // jsdom cannot decode images or rasterise canvas; stub only that browser
+    // step (FileReader -> Image -> downscale) so the real auto-start,
+    // status, and extract wiring run for the image path.
+    const realImage = window.Image;
+    const FakeImage = class {
+      width = 640;
+      height = 480;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      private _src = "";
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+      get src() {
+        return this._src;
+      }
+    };
+    Object.defineProperty(window, "Image", { configurable: true, writable: true, value: FakeImage });
+    const realCreate = document.createElement.bind(document);
+    const createEl = vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      if (tag === "canvas") {
+        const el = realCreate(tag) as HTMLCanvasElement;
+        el.getContext = () => ({ drawImage: () => undefined }) as unknown as CanvasRenderingContext2D;
+        el.toDataURL = () => `data:image/jpeg;base64,${btoa("x".repeat(20000))}`;
+        return el;
+      }
+      return realCreate(tag);
+    }) as typeof document.createElement);
+    try {
+    const user = userEvent.setup();
+    let resolveExtract!: (value: OcrExtractResponse) => void;
+    const extract = vi.fn(
+      () =>
+        new Promise<OcrExtractResponse>((resolve) => {
+          resolveExtract = resolve;
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept="image/*"]:not([capture])');
+    expect(input).not.toBeNull();
+    const photo = new File(["fake-png-bytes"], "lab-report.png", { type: "image/png" });
+    await user.upload(input!, photo);
+
+    // Preparation is near-instant with the stubs above, so Uploading… may
+    // already have flipped to Reading… by the next assertion. What must
+    // hold either way: no manual Read tap is offered, and the file moves
+    // (via Uploading…) into Reading… and then to Ready to review below.
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Reading…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Read photo or PDF" })).toBeNull();
+
+    resolveExtract({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    });
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    expect(await screen.findByText("Ready to review")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByText("Uploading…")).toHaveLength(0));
+    } finally {
+      Object.defineProperty(window, "Image", { configurable: true, writable: true, value: realImage });
+      createEl.mockRestore();
+    }
   });
 
   it("shows Uploading… while a selected file is being prepared", async () => {
@@ -595,6 +686,10 @@ describe("OcrCard draft save flow", () => {
     const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
     await user.upload(input!, [pdfFile(), pdfFile()]);
     await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    // Only the active file is uploading/reading; the one behind it waits.
+    expect(screen.queryAllByText("Uploading…")).toHaveLength(0);
+    expect(await screen.findAllByText("Waiting")).toHaveLength(1);
+    expect(screen.getByText("Reading…")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(await screen.findAllByText("Waiting")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: /Retry reading/i })).toHaveLength(2);

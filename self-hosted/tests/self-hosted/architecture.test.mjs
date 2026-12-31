@@ -242,9 +242,28 @@ test("OCR auto-starts on file selection with uploading status and no manual Read
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
   // Selecting files kicks off processing immediately (onOcrFiles -> run).
   assert.match(ocr, /function onOcrFiles\(files: File\[\]\) \{[\s\S]*?void runQueueSignal\(/);
-  assert.ok(ocr.includes('status: "uploading"'), "new items must start in uploading state");
+  // New items start idle (Waiting); the active item is patched to
+  // uploading by processItem when its turn comes, so a batch does not
+  // claim every file is uploading at once.
+  assert.ok(ocr.includes('status: "idle", previewUrl'), "new items must start in idle/Waiting state");
+  assert.ok(ocr.includes('patchItem(id, { status: "uploading"'), "active item must be patched to uploading during preparation");
   assert.ok(!ocr.includes('t("ocr.read")'), "manual Read button label must be gone");
   assert.ok(!ocr.includes("onReadQueue"), "manual read-queue handler must be gone");
+  // Every status value must have an i18n label in EN/TE/KN, else the
+  // thumbnail would render the raw key (t falls back key -> EN -> key).
+  const strings = readFileSync(join("lib", "i18n", "strings.ts"), "utf8");
+  for (const status of ["uploading", "reading", "done", "rejected", "error", "idle"]) {
+    const key = `"ocr.status.${status}"`;
+    assert.strictEqual(strings.split(key).length - 1, 3, `${key} must exist in EN/TE/KN`);
+  }
+  assert.ok(!strings.includes('"ocr.status.queued"'), "retired queued status must stay gone");
+  // Status changes are announced once, via the persistent note live region;
+  // thumbnails themselves are not live regions (would duplicate announcements).
+  assert.match(ocr, /<p className="ocr-note" role="status">/);
+  assert.ok(!ocr.includes('role={item.status === "uploading"'), "thumbnails must not be live regions");
+  // Uploading covers the whole preparation (magic check + base64), and an
+  // abort mid-preparation cannot slip into extract() or a terminal status.
+  assert.match(ocr, /throwIfAborted\(\);[\s\S]*?base64 = await readRawBase64/);
 });
 
 test("OCR cleanup invalidates the run and gates post-unmount saves (source regression)", () => {

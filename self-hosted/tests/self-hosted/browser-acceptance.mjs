@@ -607,7 +607,7 @@ async function run() {
     const fileInput = page5.locator('input[type="file"][accept="image/*"]:not([capture])');
     await fileInput.setInputFiles({ name: "lab-report.png", mimeType: "image/png", buffer: png });
     // Auto-start on selection: no manual Read tap.
-    await page5.getByText("Added", { exact: false }).first().waitFor({ state: "visible", timeout: WAIT });
+    await page5.getByText("Ready to review", { exact: false }).first().waitFor({ state: "visible", timeout: WAIT });
     assert(ctx5.counters.ocr === 1, "one ocr/extract mocked");
     assert(ctx5.captures.ocrPosts[0]?.mimeType === "image/jpeg", "client downscales photo to image/jpeg base64");
     assert((ctx5.captures.ocrPosts[0]?.imageBase64?.length ?? 0) > 100, "image base64 present");
@@ -642,8 +642,8 @@ async function run() {
     ctx5.extract = "rejected";
     await fileInput.setInputFiles({ name: "selfie.png", mimeType: "image/png", buffer: png });
     // Auto-start on selection: no manual Read tap.
-    await page5.getByText("Not a report", { exact: false }).first().waitFor({ state: "visible", timeout: WAIT });
-    await page5.getByText("This doesn't look like a lab report", { exact: false }).waitFor({ state: "visible" });
+    await page5.getByText("Reading not found", { exact: false }).first().waitFor({ state: "visible", timeout: WAIT });
+    await page5.getByText("Couldn’t find a readable medical report", { exact: false }).waitFor({ state: "visible" });
     assert((await page5.locator("article.draft-card").count()) === 0, "rejected photo adds no draft");
     assert(ctx5.counters.create === 1, "rejected photo does not create report");
     assert(ctx5.counters.ocr === 2, "second ocr/extract (rejected) mocked");
@@ -666,8 +666,9 @@ async function run() {
 
     const fileInput6 = page6.locator('input[type="file"][accept="image/*"]:not([capture])');
     await fileInput6.setInputFiles({ name: "lab-report.png", mimeType: "image/png", buffer: png });
-    // Auto-start on selection: no manual Read tap.
-    await page6.getByText("Reading…", { exact: false }).waitFor({ state: "visible", timeout: WAIT });
+    // Auto-start on selection: no manual Read tap. The note shows
+    // "Reading photos…" while one is in flight; the thumbnail shows "Reading…".
+    await page6.getByText(/Reading photos…|Reading…/).first().waitFor({ state: "visible", timeout: WAIT });
     assert(ctx6.parks.extract.called === true, "OCR request parked (slow upstream)");
 
     await page6.getByRole("button", { name: "Sign out" }).click();
