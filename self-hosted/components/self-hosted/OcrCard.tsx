@@ -632,9 +632,27 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
 
   const pendingDraft = pendingNonStandardId ? ocrDrafts.find((d) => d.id === pendingNonStandardId) : undefined;
   const pendingParts = pendingDraft ? partitionResults(pendingDraft.results) : undefined;
+  // Batch-level status announced once via the persistent live region
+  // below (and shown visibly in the status note).
+  const processingStatusText = processing
+    ? ocrQueue.some((it) => it.status === "reading")
+      ? t("ocr.reading")
+      : ocrQueue.some((it) => it.status === "uploading")
+        ? t("ocr.uploading")
+        : ""
+    : "";
 
   return (
     <section className={`ocr-card report-intake${firstReport ? " report-intake--first" : ""}`} aria-label={reportT("add")}>
+      {/* Persistent live region (intentional): mounted from the first
+          render (empty when idle) so the first uploading transition is
+          announced — a region created together with its text is not
+          reliably announced by screen readers. Uploading/reading
+          transitions are announced once here, not per thumbnail, so a
+          batch does not fire one announcement per file. Per-item final
+          status (Waiting/Ready/Failed) remains visible text on each
+          thumbnail for screen-reader navigation. */}
+      <span className="visually-hidden" role="status">{processingStatusText}</span>
       <div className="report-add-wrap" ref={reportMenuRef} onKeyDown={event => {
         if (event.key === "Escape" && menuOpen) {
           event.preventDefault();
@@ -676,12 +694,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         </div>
       )}
 
-      {/* Consolidated live region (intentional): uploading/reading
-          transitions are announced once here, not per thumbnail, so a
-          batch does not fire one announcement per file. Per-item final
-          status (Waiting/Ready/Failed) remains visible text on each
-          thumbnail for screen-reader navigation. */}
-      <p className="ocr-note"><span className="visually-hidden" role="status">{processing ? (ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : "") : ""}</span>{processing&&<strong aria-hidden="true">{ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : ""} </strong>}{reportT("privacy")}</p>
+      {/* Visible counterpart of the persistent live region above;
+          aria-hidden so the status is not announced twice. */}
+      <p className="ocr-note">{processing&&processingStatusText&&<strong aria-hidden="true">{processingStatusText} </strong>}{reportT("privacy")}</p>
       <details className="ocr-privacy-details"><summary>{t("ocr.title")}</summary><p className="ocr-note">{t("ocr.reassure")}</p></details>
 
       {ocrQueue.length > 0 && (

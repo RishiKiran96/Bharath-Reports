@@ -1091,11 +1091,16 @@ describe("OcrCard draft save flow", () => {
     const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
     await user.click(screen.getByRole("button", { name: /Add your reports/ }));
     const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
-    await user.upload(input!, pdf);
-    // The consolidated hidden live region (not per-thumbnail) announces
-    // the batch-level uploading -> reading transitions.
+    // The hidden live region (not per-thumbnail) announces the
+    // batch-level uploading -> reading transitions. It must exist
+    // (empty) BEFORE selection: a region created together with its
+    // first text is not reliably announced, so the Uploading…
+    // transition would be missed.
     const liveNote = container.querySelector('.visually-hidden[role="status"]');
     expect(liveNote).not.toBeNull();
+    expect(liveNote!.textContent).toBe("");
+    await user.upload(input!, pdf);
+    expect(container.querySelector('.visually-hidden[role="status"]')).toBe(liveNote);
     await waitFor(() => expect(liveNote!.textContent).toBe("Uploading…"));
     resolveSlice(new TextEncoder().encode("%PDF-1.4").buffer);
     await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
@@ -1245,10 +1250,10 @@ describe("OcrCard draft save flow", () => {
     await waitFor(() => expect(within(firstItem).getByText("Waiting")).toBeInTheDocument());
     expect(within(firstItem).queryByText("Uploading…")).toBeNull();
     // No batch control while a run is in flight; it appears afterwards.
-    expect(screen.queryByRole("button", { name: /Read waiting photos/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Read waiting items/i })).toBeNull();
     parked[1].resolve(ok());
     expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
-    const batchRetry = await screen.findByRole("button", { name: /Read waiting photos \(1\)/i });
+    const batchRetry = await screen.findByRole("button", { name: /Read waiting items \(1\)/i });
     await user.click(batchRetry);
     await waitFor(() => expect(extract).toHaveBeenCalledTimes(3));
     parked[2].resolve(ok());

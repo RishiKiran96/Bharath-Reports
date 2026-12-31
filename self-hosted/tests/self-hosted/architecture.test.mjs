@@ -258,9 +258,12 @@ test("OCR auto-starts on file selection with uploading status and no manual Read
   }
   assert.ok(!strings.includes('"ocr.status.queued"'), "retired queued status must stay gone");
   // Status changes are announced once, via a persistent visually-hidden
-  // live region inside the note; the visible copy is aria-hidden so it is
-  // not announced twice, and the paragraph itself (which also carries the
-  // privacy text) is not a live region. Thumbnails are not live regions.
+  // live region mounted at section level from the first render (empty
+  // when idle), so the first uploading transition is announced instead
+  // of inserted with its text; the visible copy is aria-hidden so it is
+  // not announced twice, and the note paragraph itself (which also
+  // carries the privacy text) is not a live region. Thumbnails are not
+  // live regions.
   assert.match(ocr, /<span className="visually-hidden" role="status">/);
   assert.match(ocr, /<strong aria-hidden="true">/);
   assert.ok(!ocr.includes('<p className="ocr-note" role="status">'), "privacy note must not be a live region");
