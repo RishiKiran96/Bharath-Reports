@@ -257,10 +257,22 @@ test("OCR auto-starts on file selection with uploading status and no manual Read
     assert.strictEqual(strings.split(key).length - 1, 3, `${key} must exist in EN/TE/KN`);
   }
   assert.ok(!strings.includes('"ocr.status.queued"'), "retired queued status must stay gone");
-  // Status changes are announced once, via the persistent note live region;
-  // thumbnails themselves are not live regions (would duplicate announcements).
-  assert.match(ocr, /<p className="ocr-note" role="status">/);
+  // Status changes are announced once, via a persistent visually-hidden
+  // live region inside the note; the visible copy is aria-hidden so it is
+  // not announced twice, and the paragraph itself (which also carries the
+  // privacy text) is not a live region. Thumbnails are not live regions.
+  assert.match(ocr, /<span className="visually-hidden" role="status">/);
+  assert.match(ocr, /<strong aria-hidden="true">/);
+  assert.ok(!ocr.includes('<p className="ocr-note" role="status">'), "privacy note must not be a live region");
   assert.ok(!ocr.includes('role={item.status === "uploading"'), "thumbnails must not be live regions");
+  // A new run that supersedes an in-flight one returns the aborted run's
+  // unowned uploading/reading items to idle (their stale finally is
+  // run-id-gated and can never do it) instead of stranding them spinning;
+  // the live run's own cleanup must likewise never reset items a newer
+  // run has claimed (ownership is claimed before the old run is aborted).
+  assert.match(ocr, /!ownedIds\.has\(it\.id\) && \(it\.status === "uploading" \|\| it\.status === "reading"\)/);
+  assert.match(ocr, /activeRunIdsRef\.current = ownedIds;[\s\S]*?runRef\.current\?\.\s*abort\(\)/);
+  assert.match(ocr, /ids\.includes\(it\.id\) && !activeRunIdsRef\.current\.has\(it\.id\)/);
   // Uploading covers the whole preparation (magic check + base64), and an
   // abort mid-preparation cannot slip into extract() or a terminal status.
   assert.match(ocr, /throwIfAborted\(\);[\s\S]*?base64 = await readRawBase64/);

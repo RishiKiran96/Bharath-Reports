@@ -4,7 +4,7 @@
 // with the dedicated root config (`npm run test:self-hosted-components`);
 // the "@" alias resolves to self-hosted/ there.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { AddReportForm, type ReportPayload } from "@/components/self-hosted/AddReportForm";
 import { OcrCard, type OcrDraft } from "@/components/self-hosted/OcrCard";
@@ -721,6 +721,168 @@ describe("OcrCard draft save flow", () => {
     expect(await screen.findByText("Waiting")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
   });
+
+  it("starting a new run after Stop leaves the stopped item Waiting with Retry (not spinning)", async () => {
+    const user = userEvent.setup();
+    const parked: Array<{ resolve: (v: OcrExtractResponse) => void; signal?: AbortSignal }> = [];
+    const extract = vi.fn(
+      (_b: string, _m: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((resolve, reject) => {
+          parked.push({ resolve, signal });
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input).not.toBeNull();
+    const first = new File([`%PDF-1.4\n${"x".repeat(11000)}`], "first.pdf", { type: "application/pdf" });
+    const second = new File([`%PDF-1.4\n${"y".repeat(11000)}`], "second.pdf", { type: "application/pdf" });
+    await user.upload(input!, first);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Reading…")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Waiting")).toBeInTheDocument();
+    // A fresh selection auto-starts a new run; the stopped first item must
+    // stay Waiting with Retry and never return to spinning. (Selecting a
+    // file closes the menu, so re-open it and re-query the input.)
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input2 = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input2).not.toBeNull();
+    await user.upload(input2!, second);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(2));
+    expect(await screen.findAllByText("Waiting")).toHaveLength(1);
+    // While the new run is in flight, Retry buttons are held back.
+    expect(screen.queryByRole("button", { name: /Retry reading first\.pdf/i })).toBeNull();
+    parked[1].resolve({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    });
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry reading first\.pdf/i })).toBeInTheDocument();
+  });
+
+  it("retrying one stopped file does not strand another file left reading", async () => {
+    const user = userEvent.setup();
+    const parked: Array<{ resolve: (v: OcrExtractResponse) => void; signal?: AbortSignal }> = [];
+    const extract = vi.fn(
+      (_b: string, _m: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((resolve, reject) => {
+          parked.push({ resolve, signal });
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    await user.upload(input!, [pdfFile(), pdfFile()]);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findAllByText("Waiting")).toHaveLength(2);
+    // Retry only the first file; the second must remain Waiting with its
+    // own Retry once the retry run finishes.
+    const [retryFirst] = screen.getAllByRole("button", { name: /Retry reading report\.pdf/i });
+    await user.click(retryFirst);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(2));
+    parked[1].resolve({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    });
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByText("Reading…")).toHaveLength(0));
+    expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
+  });
+
+  it("a superseded run finishing late does not reset the superseding run's file", async () => {
+    // Real extract honours the signal, but preparation (slice/base64) does
+    // not: a run superseded mid-preparation only unwinds when its await
+    // settles — possibly after a superseding run has claimed the queue
+    // item (same id, e.g. a Retry) and is already Reading…. The stale
+    // run's finally must not flip the live item back to Waiting. The
+    // supersede is driven by re-selecting the same file while the first
+    // preparation is still parked, then tracking the SECOND (live) item.
+    const user = userEvent.setup();
+    let resolveFirstSlice!: (v: ArrayBuffer) => void;
+    const pdf = pdfFile();
+    let sliceCalls = 0;
+    vi.spyOn(pdf, "slice").mockImplementation(() => {
+      sliceCalls += 1;
+      const call = sliceCalls;
+      return {
+        arrayBuffer: () =>
+          new Promise<ArrayBuffer>((r) => {
+            // Only the FIRST preparation parks; every later one (the
+            // superseding run's) settles immediately.
+            if (call === 1) resolveFirstSlice = r;
+            else r(new TextEncoder().encode("%PDF-1.4\nxxxx").buffer);
+          }),
+      } as unknown as Blob;
+    });
+    const parked: Array<{ resolve: (v: OcrExtractResponse) => void; signal?: AbortSignal }> = [];
+    const extract = vi.fn(
+      (_b: string, _m: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((resolve, reject) => {
+          parked.push({ resolve, signal });
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input).not.toBeNull();
+    await user.upload(input!, pdf);
+    expect(await screen.findAllByText("Uploading…")).not.toHaveLength(0);
+    // Stop aborts the run, but its preparation is still parked, so the
+    // item stays Uploading… and its run has not unwound. Supersede it
+    // while that preparation is still in flight: the new run claims the
+    // (new) item first, and only afterwards does the superseded run
+    // unwind. (The Retry button is hidden while processing, so drive
+    // the supersede with a fresh change on the PDF input; the superseded
+    // first item correctly returns to Waiting — assert on the live one.)
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input2 = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input2).not.toBeNull();
+    fireEvent.change(input2!, { target: { files: [pdf] } });
+    // The superseding run prepared immediately: its slice settles on its
+    // own, so it reaches extract and shows Reading….
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Reading…")).toBeInTheDocument();
+    const liveItem = screen.getByText("Reading…").closest("li")!;
+    // Only now let the superseded first run unwind: its parked slice
+    // settles, it sees the abort, and its finally runs. That stale
+    // cleanup must not flip the live item back to Waiting.
+    resolveFirstSlice(new TextEncoder().encode("%PDF-1.4").buffer);
+    // Give the stale finally its chance to (incorrectly) flip the item.
+    await waitFor(() => expect(screen.getByText("Reading…")).toBeInTheDocument());
+    expect(within(liveItem).queryByText("Waiting")).toBeNull();
+    expect(extract).toHaveBeenCalledTimes(1);
+    parked[0].resolve({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    });
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    expect(within(liveItem).queryByText("Waiting")).toBeNull();
+  });
+
 });
 
 describe("TestSelect interaction", () => {

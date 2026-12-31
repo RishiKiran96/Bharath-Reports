@@ -7,9 +7,10 @@
 //   in-browser (canvas), PDFs are sent whole (base64) — SEQUENTIALLY to
 //   POST /api/v1/ocr/extract.
 // - Files are processed in memory and never stored on our servers.
-// - Failed photos get a per-photo Retry that reuses the SAME file; cancelled
-//   runs never surface a retry (aborted work writes nothing). Rejected PDFs
-//   also offer a Retry.
+// - Failed photos get a per-photo Retry that reuses the SAME file. A
+//   user-stopped run writes no draft and returns its items to Waiting with
+//   Retry (the local file is still held in memory). Rejected PDFs also
+//   offer a Retry.
 // - Each accepted page becomes an editable OcrDraft with per-result remove;
 //   drafts keep lab unit/range verbatim and are saved via the parent.
 // All visible copy renders through t().
@@ -186,6 +187,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   // navigation) so late responses never write stale queue/draft state.
   const runRef = useRef<AbortController | null>(null);
   const runIdRef = useRef(0);
+  // Ids owned by the latest run. Superseding runs must not reset items the
+  // new run is actively processing (see runQueueSignal's cleanup pass).
+  const activeRunIdsRef = useRef<Set<string>>(new Set());
   // True between effect setup and cleanup. Gates saveDraft's post-await
   // success/catch/finally writes so none fire after unmount. StrictMode-safe:
   // the effect setup re-arms it after the mount-time cleanup+re-setup cycle.
@@ -347,11 +351,32 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   /** Shared run wrapper: cancels any previous run, tracks the run id. */
   async function runQueueSignal(ids: string[], kinds?: OcrQueueItem["kind"][]) {
     if (ids.length === 0) return;
+    // Claim ownership (and supersede the previous run id) BEFORE aborting:
+    // the old run's catch/finally writes check the run id, and its cleanup
+    // pass checks ownership, so neither may reset items this run owns — and
+    // the old run must never observe this run's items as stray leftovers.
+    const ownedIds = new Set(ids);
+    activeRunIdsRef.current = ownedIds;
+    const previousRunId = runIdRef.current;
+    const runId = ++runIdRef.current;
     // Cancel any previous run before starting a new one (reset semantics).
     runRef.current?.abort();
     const ac = new AbortController();
     runRef.current = ac;
-    const runId = ++runIdRef.current;
+    // A previous run that was in flight when superseded leaves its active
+    // items uploading/reading: its run-id-gated finally will not reset
+    // them. Return only items the new run does not own to idle (Waiting
+    // with Retry); items this run owns keep their status — processItem
+    // patches them to uploading when their turn comes.
+    if (previousRunId !== 0) {
+      setOcrQueue((prev) =>
+        prev.map((it) =>
+          !ownedIds.has(it.id) && (it.status === "uploading" || it.status === "reading")
+            ? { ...it, status: "idle" as const, message: undefined, errorCode: undefined }
+            : it,
+        ),
+      );
+    }
     setProcessing(true);
     try {
       for (let i = 0; i < ids.length; i += 1) {
@@ -359,19 +384,24 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         await processItem(ids[i], ac.signal, runId, kinds?.[i]);
       }
     } finally {
-      // Only the latest run may clear the busy flag — a stale run must not
-      // flip UI state after a newer run took over.
+      // Items left mid-flight by Stop — or never reached in this batch —
+      // return to idle (Retry is offered) instead of spinning forever.
+      // The updater re-reads live ownership when it runs: it applies only
+      // to ids the live run does not own, so a stale run finishing after
+      // a superseding run claimed the same ids can never flip the live
+      // item back to Waiting.
+      setOcrQueue((prev) =>
+        prev.map((it) =>
+          ids.includes(it.id) && !activeRunIdsRef.current.has(it.id) && (it.status === "uploading" || it.status === "reading")
+            ? { ...it, status: "idle" as const, message: undefined, errorCode: undefined }
+            : it,
+        ),
+      );
+      // Only the latest run may clear the busy flag and release ownership
+      // — a stale run must not flip UI state after a newer run took over.
       if (runId === runIdRef.current) {
         setProcessing(false);
-        // Items left mid-flight by Stop — or never reached in this batch —
-        // return to idle (Retry is offered) instead of spinning forever.
-        setOcrQueue((prev) =>
-          prev.map((it) =>
-            ids.includes(it.id) && (it.status === "uploading" || it.status === "reading")
-              ? { ...it, status: "idle" as const, message: undefined, errorCode: undefined }
-              : it,
-          ),
-        );
+        activeRunIdsRef.current = new Set();
       }
     }
   }
@@ -575,7 +605,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         </div>
       )}
 
-      <p className="ocr-note" role="status">{processing&&<strong>{ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : ""} </strong>}{reportT("privacy")}</p>
+      <p className="ocr-note"><span className="visually-hidden" role="status">{processing ? (ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : "") : ""}</span>{processing&&<strong aria-hidden="true">{ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : ""} </strong>}{reportT("privacy")}</p>
       <details className="ocr-privacy-details"><summary>{t("ocr.title")}</summary><p className="ocr-note">{t("ocr.reassure")}</p></details>
 
       {ocrQueue.length > 0 && (
