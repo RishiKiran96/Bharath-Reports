@@ -580,6 +580,52 @@ describe("OcrCard draft save flow", () => {
     expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
     expect(screen.queryByText("Uploading…")).toBeNull();
   });
+
+  it("stopped batch: queued-behind files also return to Waiting with Retry (regression)", async () => {
+    const user = userEvent.setup();
+    const extract = vi.fn(
+      (_imageBase64: string, _mimeType: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    await user.upload(input!, [pdfFile(), pdfFile()]);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findAllByText("Waiting")).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /Retry reading/i })).toHaveLength(2);
+  });
+
+  it("stop during preparation still returns to Waiting (abort-tolerant extract harness)", async () => {
+    // Real extract: fetch with an aborted signal rejects AbortError even when
+    // the abort lands while the file is being prepared. Model that by a
+    // deferred slice that never settles in our favour: pressing Stop aborts
+    // the signal; once slice settles we assert no draft and status Waiting.
+    const user = userEvent.setup();
+    let resolveSlice!: (v: ArrayBuffer) => void;
+    const pdf = pdfFile();
+    vi.spyOn(pdf, "slice").mockImplementation(() => ({ arrayBuffer: () => new Promise<ArrayBuffer>((r) => { resolveSlice = r; }) }) as unknown as Blob);
+    const extract = vi.fn(async (_b: string, _m: string, signal?: AbortSignal) => {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      return { rejected: false, report: { title: "X", reportDate: dateIso(0), labName: null, results: [{ testName: "Hemoglobin", value: "1", unit: "g/dL", referenceRange: "1" }] } };
+    });
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    await user.upload(input!, pdf);
+    expect(await screen.findAllByText("Uploading…")).not.toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    resolveSlice(new TextEncoder().encode("%PDF-1.4").buffer);
+    // Whether preparation honours abort or the finally-reset does, the file
+    // must not stay on Uploading… (it would spin forever with no Retry).
+    expect(await screen.findByText("Waiting")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
+  });
 });
 
 describe("TestSelect interaction", () => {
