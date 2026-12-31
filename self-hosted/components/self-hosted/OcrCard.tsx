@@ -10,7 +10,10 @@
 // - Failed photos get a per-photo Retry that reuses the SAME file. A
 //   user-stopped run writes no draft and returns its items to Waiting with
 //   Retry (the local file is still held in memory). Rejected PDFs also
-//   offer a Retry.
+//   offer a Retry. Items stranded in Waiting by Stop or by a superseding
+//   run are NOT auto re-enqueued (that would silently re-upload files the
+//   user may no longer want); instead a batch "retry waiting" control
+//   appears once no run is in flight, re-processing all Waiting items.
 // - Each accepted page becomes an editable OcrDraft with per-result remove;
 //   drafts keep lab unit/range verbatim and are saved via the parent.
 // All visible copy renders through t().
@@ -406,10 +409,25 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     }
   }
 
-  /** Per-photo retry: reuses the SAME file (never re-picking or re-upload). */
+  /** Per-photo retry: reuses the SAME file (never re-picking or re-upload).
+   *  Reset to idle here and let processItem own the uploading transition:
+   *  an optimistic uploading patch could strand a spinner if this run is
+   *  immediately superseded before processItem's turn. */
   function retryItem(id: string) {
-    patchItem(id, { status: "uploading", message: undefined });
-    void runQueueSignal([id]);
+    patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+    const kind = ocrQueue.find((it) => it.id === id)?.kind;
+    void runQueueSignal([id], kind ? [kind] : undefined);
+  }
+
+  /** Batch recovery for items stranded in Waiting (Stop / superseded run):
+   *  re-enqueues every Waiting item, reusing the same in-memory files. */
+  function retryWaitingItems() {
+    const waiting = ocrQueue.filter((it) => it.status === "idle");
+    if (waiting.length === 0) return;
+    void runQueueSignal(
+      waiting.map((it) => it.id),
+      waiting.map((it) => it.kind),
+    );
   }
 
   function addDraft(report: OcrReport) {
@@ -604,7 +622,19 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           </button>
         </div>
       )}
+      {!processing && ocrQueue.some((it) => it.status === "idle") && (
+        <div className="ocr-actions">
+          <button className="button" type="button" onClick={retryWaitingItems}>
+            {t("ocr.retryWaiting", { count: ocrQueue.filter((it) => it.status === "idle").length })}
+          </button>
+        </div>
+      )}
 
+      {/* Consolidated live region (intentional): uploading/reading
+          transitions are announced once here, not per thumbnail, so a
+          batch does not fire one announcement per file. Per-item final
+          status (Waiting/Ready/Failed) remains visible text on each
+          thumbnail for screen-reader navigation. */}
       <p className="ocr-note"><span className="visually-hidden" role="status">{processing ? (ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : "") : ""}</span>{processing&&<strong aria-hidden="true">{ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : ocrQueue.some((it) => it.status === "uploading") ? t("ocr.uploading") : ""} </strong>}{reportT("privacy")}</p>
       <details className="ocr-privacy-details"><summary>{t("ocr.title")}</summary><p className="ocr-note">{t("ocr.reassure")}</p></details>
 

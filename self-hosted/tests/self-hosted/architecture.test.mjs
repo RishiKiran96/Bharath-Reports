@@ -276,6 +276,37 @@ test("OCR auto-starts on file selection with uploading status and no manual Read
   // Uploading covers the whole preparation (magic check + base64), and an
   // abort mid-preparation cannot slip into extract() or a terminal status.
   assert.match(ocr, /throwIfAborted\(\);[\s\S]*?base64 = await readRawBase64/);
+  // retryItem must not optimistically claim uploading (processItem owns
+  // that transition); Waiting items get a batch-level recovery control
+  // once no run is in flight instead of being silently re-enqueued.
+  assert.match(ocr, /function retryItem\(id: string\) \{[\s\S]*?patchItem\(id, \{ status: "idle"/);
+  assert.ok(!/function retryItem\(id: string\) \{[\s\S]*?status: "uploading"/.test(ocr), "retryItem must not optimistically set uploading");
+  assert.match(ocr, /t\("ocr\.retryWaiting"/);
+  assert.match(ocr, /function retryWaitingItems\(\)/);
+});
+
+test("every ocr.* key used via t() exists in all dictionaries (no retired keys left)", () => {
+  const strings = readFileSync(join("lib", "i18n", "strings.ts"), "utf8");
+  const used = new Set();
+  for (const { file, text } of readAll()) {
+    if (file === join("lib", "i18n", "strings.ts")) continue;
+    for (const m of text.matchAll(/t\(\s*["'](ocr\.[^"']+)["']/g)) used.add(m[1]);
+    // Dynamic per-item status: t(`ocr.status.${item.status}`)
+    if (text.includes("ocr.status.${")) {
+      for (const s of ["uploading", "reading", "done", "rejected", "error", "idle"]) used.add(`ocr.status.${s}`);
+    }
+  }
+  assert.ok(used.size > 0, "scan must find ocr.* t() usages");
+  assert.ok(!used.has("ocr.read"), "retired ocr.read must have no remaining consumers");
+  assert.ok(!used.has("ocr.status.queued"), "retired ocr.status.queued must have no remaining consumers");
+  for (const key of used) {
+    const quoted = `"${key}"`;
+    assert.strictEqual(
+      strings.split(quoted).length - 1,
+      3,
+      `${quoted} must exist in EN/TE/KN dictionaries`,
+    );
+  }
 });
 
 test("OCR cleanup invalidates the run and gates post-unmount saves (source regression)", () => {

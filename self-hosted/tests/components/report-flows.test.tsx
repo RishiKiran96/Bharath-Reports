@@ -670,6 +670,9 @@ describe("OcrCard draft save flow", () => {
     expect(await screen.findByText("Waiting")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
     expect(screen.queryByText("Uploading…")).toBeNull();
+    // A stopped run writes no draft.
+    expect(screen.queryByText("Review report")).toBeNull();
+    expect(screen.queryByLabelText("Value for Hemoglobin")).toBeNull();
   });
 
   it("stopped batch: queued-behind files also return to Waiting with Retry (regression)", async () => {
@@ -720,6 +723,9 @@ describe("OcrCard draft save flow", () => {
     // must not stay on Uploading… (it would spin forever with no Retry).
     expect(await screen.findByText("Waiting")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
+    // Abort during in-browser preparation must never reach extraction.
+    expect(extract).not.toHaveBeenCalled();
+    expect(screen.queryByText("Review report")).toBeNull();
   });
 
   it("starting a new run after Stop leaves the stopped item Waiting with Retry (not spinning)", async () => {
@@ -881,6 +887,242 @@ describe("OcrCard draft save flow", () => {
     });
     expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
     expect(within(liveItem).queryByText("Waiting")).toBeNull();
+  });
+
+  it("status note announces Uploading… then Reading… via role=status", async () => {
+    const user = userEvent.setup();
+    let resolveSlice!: (value: ArrayBuffer) => void;
+    const pdf = pdfFile();
+    vi.spyOn(pdf, "slice").mockImplementation(
+      () =>
+        ({
+          arrayBuffer: () =>
+            new Promise<ArrayBuffer>((resolve) => { resolveSlice = resolve; }),
+        }) as unknown as Blob,
+    );
+    let resolveExtract!: (value: OcrExtractResponse) => void;
+    const extract = vi.fn(
+      (_b: string, _m: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((resolve, reject) => {
+          resolveExtract = resolve;
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    await user.upload(input!, pdf);
+    // The consolidated hidden live region (not per-thumbnail) announces
+    // the batch-level uploading -> reading transitions.
+    const liveNote = container.querySelector('.visually-hidden[role="status"]');
+    expect(liveNote).not.toBeNull();
+    await waitFor(() => expect(liveNote!.textContent).toBe("Uploading…"));
+    resolveSlice(new TextEncoder().encode("%PDF-1.4").buffer);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(liveNote!.textContent).toBe("Reading photos…"));
+    resolveExtract({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    });
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+  });
+
+  it("per-item Retry reuses the same in-memory file and completes", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const extract = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("boom");
+      return {
+        rejected: false,
+        report: {
+          title: "Lab report",
+          reportDate: dateIso(0),
+          labName: null,
+          results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+        },
+      } as OcrExtractResponse;
+    });
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    await user.upload(input!, pdfFile());
+    expect(await screen.findByText("Failed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Retry reading report\.pdf/i }));
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    expect(extract).toHaveBeenCalledTimes(2);
+    // Same prepared payload both times: Retry sent the SAME file again,
+    // without any re-pick (no new selection happened between calls).
+    expect(extract.mock.calls[1][0]).toBe(extract.mock.calls[0][0]);
+    expect(extract.mock.calls[1][1]).toBe(extract.mock.calls[0][1]);
+  });
+
+  it("unmount during a run aborts, revokes preview URLs, and a late response writes no draft", async () => {
+    const realImage = window.Image;
+    const FakeImage = class {
+      width = 640;
+      height = 480;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      private _src = "";
+      set src(_v: string) { queueMicrotask(() => this.onload?.()); }
+      get src() { return this._src; }
+    };
+    Object.defineProperty(window, "Image", { configurable: true, writable: true, value: FakeImage });
+    const realCreate = document.createElement.bind(document);
+    const createEl = vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      if (tag === "canvas") {
+        const el = realCreate(tag) as HTMLCanvasElement;
+        el.getContext = () => ({ drawImage: () => undefined }) as unknown as CanvasRenderingContext2D;
+        el.toDataURL = () => `data:image/jpeg;base64,${btoa("x".repeat(20000))}`;
+        return el;
+      }
+      return realCreate(tag);
+    }) as typeof document.createElement);
+    const revoke = vi.fn();
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: revoke });
+    try {
+      const user = userEvent.setup();
+      let resolveExtract!: (value: OcrExtractResponse) => void;
+      let seenSignal: AbortSignal | undefined;
+      const extract = vi.fn(
+        (_b: string, _m: string, signal?: AbortSignal) =>
+          new Promise<OcrExtractResponse>((resolve) => { resolveExtract = resolve; seenSignal = signal; }),
+      );
+      const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+      const { container, unmount } = render(<OcrCard extract={extract} onSave={onSave} />);
+      await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+      const input = container.querySelector<HTMLInputElement>('input[accept="image/*"]:not([capture])');
+      const photo = new File(["fake-png-bytes"], "lab-report.png", { type: "image/png" });
+      await user.upload(input!, photo);
+      await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+      expect(seenSignal?.aborted).toBe(false);
+      unmount();
+      expect(seenSignal?.aborted).toBe(true);
+      expect(revoke).toHaveBeenCalledWith("blob:fake-preview");
+      // Late response after unmount: no draft/state write into the gone card.
+      resolveExtract({
+        rejected: false,
+        report: {
+          title: "Lab report",
+          reportDate: dateIso(0),
+          labName: null,
+          results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+        },
+      });
+      await Promise.resolve();
+      expect(screen.queryByLabelText("Value for Hemoglobin")).toBeNull();
+      expect(screen.queryByText("Review report")).toBeNull();
+    } finally {
+      Object.defineProperty(window, "Image", { configurable: true, writable: true, value: realImage });
+      createEl.mockRestore();
+    }
+  });
+
+  it("selecting a second batch while the first is mid-read leaves the first recoverable via batch retry", async () => {
+    const user = userEvent.setup();
+    const parked: Array<{ resolve: (v: OcrExtractResponse) => void }> = [];
+    const extract = vi.fn(
+      (_b: string, _m: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((resolve, reject) => {
+          parked.push({ resolve });
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    const ok = (): OcrExtractResponse =>
+      ({
+        rejected: false,
+        report: {
+          title: "Lab report",
+          reportDate: dateIso(0),
+          labName: null,
+          results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+        },
+      }) as OcrExtractResponse;
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    const first = new File([`%PDF-1.4\n${"x".repeat(11000)}`], "first.pdf", { type: "application/pdf" });
+    const second = new File([`%PDF-1.4\n${"y".repeat(11000)}`], "second.pdf", { type: "application/pdf" });
+    await user.upload(input!, first);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Reading…")).toBeInTheDocument();
+    // Supersede mid-read with a second batch (input is disabled while
+    // processing, so drive the change directly, as a re-selection would).
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input2 = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    fireEvent.change(input2!, { target: { files: [second] } });
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Reading…")).toBeInTheDocument();
+    const firstItem = screen.getByText("first.pdf").closest("li")!;
+    await waitFor(() => expect(within(firstItem).getByText("Waiting")).toBeInTheDocument());
+    expect(within(firstItem).queryByText("Uploading…")).toBeNull();
+    // No batch control while a run is in flight; it appears afterwards.
+    expect(screen.queryByRole("button", { name: /Read waiting photos/i })).toBeNull();
+    parked[1].resolve(ok());
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    const batchRetry = await screen.findByRole("button", { name: /Read waiting photos \(1\)/i });
+    await user.click(batchRetry);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(3));
+    parked[2].resolve(ok());
+    await waitFor(() => expect(screen.queryAllByText("Waiting")).toHaveLength(0));
+    expect(await screen.findAllByText("Ready to review")).toHaveLength(2);
+  });
+
+  it("retry immediately superseded by a new file does not strand the retried item in Uploading…", async () => {
+    const user = userEvent.setup();
+    const parked: Array<{ resolve: (v: OcrExtractResponse) => void }> = [];
+    const extract = vi.fn(
+      (_b: string, _m: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((resolve, reject) => {
+          parked.push({ resolve });
+          signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    const ok = (): OcrExtractResponse =>
+      ({
+        rejected: false,
+        report: {
+          title: "Lab report",
+          reportDate: dateIso(0),
+          labName: null,
+          results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+        },
+      }) as OcrExtractResponse;
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    const first = new File([`%PDF-1.4\n${"x".repeat(11000)}`], "first.pdf", { type: "application/pdf" });
+    const second = new File([`%PDF-1.4\n${"y".repeat(11000)}`], "second.pdf", { type: "application/pdf" });
+    await user.upload(input!, first);
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Waiting")).toBeInTheDocument();
+    // Retry the stopped file, then immediately supersede that retry run
+    // by selecting a new file.
+    await user.click(screen.getByRole("button", { name: /Retry reading first\.pdf/i }));
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input2 = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    fireEvent.change(input2!, { target: { files: [second] } });
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(3));
+    const firstItem = screen.getByText("first.pdf").closest("li")!;
+    await waitFor(() => expect(within(firstItem).getByText("Waiting")).toBeInTheDocument());
+    expect(within(firstItem).queryByText("Uploading…")).toBeNull();
+    expect(within(firstItem).queryByText("Reading…")).toBeNull();
+    parked[2].resolve(ok());
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    await waitFor(() => expect(within(firstItem).getByText("Waiting")).toBeInTheDocument());
+    expect(within(firstItem).queryByText("Uploading…")).toBeNull();
   });
 
 });
