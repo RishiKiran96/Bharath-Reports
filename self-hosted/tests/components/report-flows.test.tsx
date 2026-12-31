@@ -10,6 +10,7 @@ import { AddReportForm, type ReportPayload } from "@/components/self-hosted/AddR
 import { OcrCard, type OcrDraft } from "@/components/self-hosted/OcrCard";
 import { TestSelect } from "@/components/self-hosted/TestSelect";
 import { dateIso } from "@/components/self-hosted/format";
+import type { OcrExtractResponse } from "@/lib/api/client";
 
 const PICK_TESTS_ERROR = "Pick a test from the list for every result before saving.";
 const EMPTY_VALUE_ERROR = "Enter a value for every result.";
@@ -421,7 +422,7 @@ describe("OcrCard draft save flow", () => {
     const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
     expect(input).not.toBeNull();
     await user.upload(input!, pdfFile());
-    await user.click(screen.getByRole("button", { name: "Read photo or PDF" }));
+    // Selecting a file starts processing immediately — no extra tap.
     await screen.findByLabelText("Value for Mystery Panel X");
     return { extract };
   }
@@ -484,6 +485,100 @@ describe("OcrCard draft save flow", () => {
     expect(await screen.findByText(PICK_TESTS_ERROR)).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("auto-starts processing on file selection and shows uploading/reading status with no manual Read button", async () => {
+    const user = userEvent.setup();
+    let resolveExtract!: (value: OcrExtractResponse) => void;
+    const extract = vi.fn(
+      (_imageBase64: string, _mimeType: string, _signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((resolve) => {
+          resolveExtract = resolve;
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input).not.toBeNull();
+    await user.upload(input!, pdfFile());
+
+    // No second tap needed and no manual Read action is offered.
+    expect(screen.queryByRole("button", { name: "Read photo or PDF" })).toBeNull();
+    // Processing has already started: the extraction request is in flight.
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Reading…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+
+    resolveExtract({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    });
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+    expect(await screen.findByText("Ready to review")).toBeInTheDocument();
+    // Uploading is the pre-read status label (checked via i18n/architecture tests).
+    expect(screen.queryByText("Uploading…")).toBeNull();
+  });
+
+  it("shows Uploading… while a selected file is being prepared", async () => {
+    const user = userEvent.setup();
+    let resolveSlice!: (value: ArrayBuffer) => void;
+    const pdf = pdfFile();
+    // Hold the in-browser preparation step (magic-byte check reads a slice)
+    // so the Uploading status is observable; release it to finish normally.
+    vi.spyOn(pdf, "slice").mockImplementation(
+      () =>
+        ({
+          arrayBuffer: () =>
+            new Promise<ArrayBuffer>((resolve) => { resolveSlice = resolve; }),
+        }) as unknown as Blob,
+    );
+    const extract = vi.fn(async () => ({
+      rejected: false,
+      report: {
+        title: "Lab report",
+        reportDate: dateIso(0),
+        labName: null,
+        results: [{ testName: "Hemoglobin", value: "13.5", unit: "g/dL", referenceRange: "13.5–17.5" }],
+      },
+    }));
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input).not.toBeNull();
+    await user.upload(input!, pdf);
+    expect(await screen.findAllByText("Uploading…")).not.toHaveLength(0);
+    resolveSlice(new TextEncoder().encode("%PDF-1.4").buffer);
+    expect(await screen.findByLabelText("Value for Hemoglobin")).toBeInTheDocument();
+  });
+
+  it("returns a stopped file to Waiting with Retry instead of stranding it in Uploading", async () => {
+    const user = userEvent.setup();
+    const extract = vi.fn(
+      (_imageBase64: string, _mimeType: string, signal?: AbortSignal) =>
+        new Promise<OcrExtractResponse>((_resolve, reject) => {
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    const onSave = vi.fn<(d: OcrDraft) => Promise<void>>(async () => undefined);
+    const { container } = render(<OcrCard extract={extract} onSave={onSave} />);
+    await user.click(screen.getByRole("button", { name: /Add your reports/ }));
+    const input = container.querySelector<HTMLInputElement>('input[accept=".pdf,application/pdf"]');
+    expect(input).not.toBeNull();
+    await user.upload(input!, pdfFile());
+    await waitFor(() => expect(extract).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Waiting")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry reading report\.pdf/i })).toBeInTheDocument();
+    expect(screen.queryByText("Uploading…")).toBeNull();
   });
 });
 

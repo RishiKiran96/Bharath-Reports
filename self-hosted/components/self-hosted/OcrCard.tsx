@@ -1,8 +1,11 @@
 "use client";
 
 // "Add by photo" card — compact right-side OCR client flow (F7).
-// - Multi-select photos/PDF; images are downscaled in-browser (canvas),
-//   PDFs are sent whole (base64) — SEQUENTIALLY to POST /api/v1/ocr/extract.
+// - Selecting a photo/PDF starts processing immediately (no manual Read
+//   tap): items move uploading → reading → done, shown per thumbnail and in
+//   the status note. Multi-select photos/PDF; images are downscaled
+//   in-browser (canvas), PDFs are sent whole (base64) — SEQUENTIALLY to
+//   POST /api/v1/ocr/extract.
 // - Files are processed in memory and never stored on our servers.
 // - Failed photos get a per-photo Retry that reuses the SAME file; cancelled
 //   runs never surface a retry (aborted work writes nothing). Rejected PDFs
@@ -35,7 +38,7 @@ export type OcrQueueItem = {
   id: string;
   name: string;
   kind: "image" | "pdf";
-  status: "queued" | "reading" | "done" | "rejected" | "error";
+  status: "idle" | "uploading" | "reading" | "done" | "rejected" | "error";
   previewUrl?: string;
   message?: string;
   /** Server error code for failed items (drives retry availability). */
@@ -204,7 +207,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   // Object URLs are session-only; revoke them all, drop captured files and
   // cancel in-flight OCR when the card unmounts (logout, session reset,
   // navigation) so nothing lingers in memory and no stale draft is written
-  // late. The run id is bumped so a stale onReadQueue finally can never flip
+  // late. The run id is bumped so a stale run finally can never flip
   // processing after unmount either.
   useEffect(() => {
     mountedRef.current = true;
@@ -232,27 +235,34 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       filesRef.current.set(id, f);
       const previewUrl = isPdf ? undefined : URL.createObjectURL(f);
       if (previewUrl) previewUrls.current.add(previewUrl);
-      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "queued", previewUrl };
+      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "uploading", previewUrl };
     });
     setOcrQueue((prev) => [...prev, ...items]);
+    // Auto-start: selecting a photo/PDF begins processing right away.
+    void runQueueSignal(
+      items.map((it) => it.id),
+      items.map((it) => it.kind),
+    );
   }
 
-  async function processItem(id: string, signal: AbortSignal, runId: number) {
+  async function processItem(id: string, signal: AbortSignal, runId: number, kind?: OcrQueueItem["kind"]) {
     const file = filesRef.current.get(id);
-    const item = ocrQueue.find((it) => it.id === id);
+    const itemKind = kind ?? ocrQueue.find((it) => it.id === id)?.kind;
     if (!file) {
       if (!signal.aborted && runId === runIdRef.current) {
         patchItem(id, { status: "error", message: t("ocr.brokenImage") });
       }
       return;
     }
+    // Show "Uploading…" while the file is prepared (downscale / base64),
+    // then "Reading…" once it is actually sent for extraction below.
     if (!signal.aborted && runId === runIdRef.current) {
-      patchItem(id, { status: "reading", message: undefined, errorCode: undefined });
+      patchItem(id, { status: "uploading", message: undefined, errorCode: undefined });
     }
     try {
       let base64: string;
       let mimeType: OcrMime;
-      if (item?.kind === "pdf") {
+      if (itemKind === "pdf") {
         if (file.size < PDF_MIN_BYTES) {
           if (!signal.aborted && runId === runIdRef.current) {
             patchItem(id, { status: "error", message: t("ocr.error.tooSmall"), errorCode: "too_small" });
@@ -287,6 +297,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
         }
       }
       if (signal.aborted || runId !== runIdRef.current) return;
+      patchItem(id, { status: "reading", message: undefined, errorCode: undefined });
       const res = await extract(base64, mimeType, signal);
       // Late response after cancel/unmount/reset: never write stale state.
       if (signal.aborted || runId !== runIdRef.current) return;
@@ -299,10 +310,10 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       }
     } catch (e) {
       // Cancellation is not a failure: stay silent and write nothing stale.
-      // A user-stopped run returns the in-flight item to queued so it can be
-      // read again instead of being stranded in "reading".
+      // A user-stopped run returns the in-flight item to idle so it can be
+      // retried instead of being stranded in "uploading"/"reading".
       if (e instanceof DOMException && e.name === "AbortError") {
-        if (runId === runIdRef.current) patchItem(id, { status: "queued", message: undefined, errorCode: undefined });
+        if (runId === runIdRef.current) patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
         return;
       }
       if (signal.aborted || runId !== runIdRef.current) return;
@@ -314,16 +325,8 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     }
   }
 
-  async function onReadQueue() {
-    await runQueueSignal(
-      ocrQueue
-        .filter((it) => it.status === "queued" || (it.status === "error" && it.errorCode !== "ocr_unavailable" && it.errorCode !== "too_small"))
-        .map((it) => it.id),
-    );
-  }
-
   /** Shared run wrapper: cancels any previous run, tracks the run id. */
-  async function runQueueSignal(ids: string[]) {
+  async function runQueueSignal(ids: string[], kinds?: OcrQueueItem["kind"][]) {
     if (ids.length === 0) return;
     // Cancel any previous run before starting a new one (reset semantics).
     runRef.current?.abort();
@@ -332,20 +335,31 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     const runId = ++runIdRef.current;
     setProcessing(true);
     try {
-      for (const id of ids) {
+      for (let i = 0; i < ids.length; i += 1) {
         if (ac.signal.aborted) break;
-        await processItem(id, ac.signal, runId);
+        await processItem(ids[i], ac.signal, runId, kinds?.[i]);
       }
     } finally {
       // Only the latest run may clear the busy flag — a stale run must not
       // flip UI state after a newer run took over.
-      if (runId === runIdRef.current) setProcessing(false);
+      if (runId === runIdRef.current) {
+        setProcessing(false);
+        // Items left mid-flight by Stop — or never reached in this batch —
+        // return to idle (Retry is offered) instead of spinning forever.
+        setOcrQueue((prev) =>
+          prev.map((it) =>
+            ids.includes(it.id) && (it.status === "uploading" || it.status === "reading")
+              ? { ...it, status: "idle" as const, message: undefined, errorCode: undefined }
+              : it,
+          ),
+        );
+      }
     }
   }
 
   /** Per-photo retry: reuses the SAME file (never re-picking or re-upload). */
   function retryItem(id: string) {
-    patchItem(id, { status: "queued", message: undefined });
+    patchItem(id, { status: "uploading", message: undefined });
     void runQueueSignal([id]);
   }
 
@@ -503,7 +517,6 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     );
   }
 
-  const canRead = ocrQueue.some((it) => it.status === "queued" || it.status === "error");
   const pendingDraft = pendingNonStandardId ? ocrDrafts.find((d) => d.id === pendingNonStandardId) : undefined;
   const pendingParts = pendingDraft ? partitionResults(pendingDraft.results) : undefined;
 
@@ -535,23 +548,15 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       </div>}
       </div>
       {(ocrQueue.length>0||ocrDrafts.length>0||draftError)&&<div className="report-intake__body">
-      <div className="ocr-actions">
-        <button
-          className="button button--primary"
-          type="button"
-          onClick={() => void onReadQueue()}
-          disabled={processing || !canRead}
-        >
-          {processing ? t("ocr.reading") : t("ocr.read")}
-        </button>
-        {processing && (
+      {processing && (
+        <div className="ocr-actions">
           <button className="button" type="button" onClick={() => runRef.current?.abort()}>
             {t("ocr.stop")}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
-      <p className="ocr-note" role={processing?"status":undefined}>{processing&&<strong>{reportT("processing")} </strong>}{reportT("privacy")}</p>
+      <p className="ocr-note" role={processing?"status":undefined}>{processing&&<strong>{ocrQueue.some((it) => it.status === "reading") ? t("ocr.reading") : t("ocr.uploading")} </strong>}{reportT("privacy")}</p>
       <details className="ocr-privacy-details"><summary>{t("ocr.title")}</summary><p className="ocr-note">{t("ocr.reassure")}</p></details>
 
       {ocrQueue.length > 0 && (
@@ -561,7 +566,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
               !processing &&
               item.errorCode !== "ocr_unavailable" &&
               item.errorCode !== "too_small" &&
-              (item.status === "error" || (item.status === "rejected" && item.kind === "pdf"));
+              (item.status === "error" || item.status === "idle" || (item.status === "rejected" && item.kind === "pdf"));
             return (
               <li key={item.id} className="ocr-thumb">
                 <span className="ocr-thumb__imgwrap">
@@ -580,7 +585,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                 </span>
                 <span className="ocr-thumb__name" title={item.name}>{item.name}</span>
                 <span className={`ocr-status ocr-status--${item.status}`} role="status">
-                  {item.status === "reading" && <span className="spinner" aria-hidden="true" />}
+                  {(item.status === "uploading" || item.status === "reading") && <span className="spinner" aria-hidden="true" />}
                   {item.status === "done" && <span aria-hidden="true">✓ </span>}
                   {(item.status === "error" || item.status === "rejected") && <span aria-hidden="true">✕ </span>}
                   {t(`ocr.status.${item.status}`)}

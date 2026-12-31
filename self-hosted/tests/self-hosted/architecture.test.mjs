@@ -238,10 +238,19 @@ test("OCR passes AbortSignal through and cancels on unmount (no stale writes)", 
   assert.ok(ocr.includes("signal.aborted"), "OcrCard must guard state writes with signal.aborted");
 });
 
+test("OCR auto-starts on file selection with uploading status and no manual Read action", () => {
+  const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
+  // Selecting files kicks off processing immediately (onOcrFiles -> run).
+  assert.match(ocr, /function onOcrFiles\(files: File\[\]\) \{[\s\S]*?void runQueueSignal\(/);
+  assert.ok(ocr.includes('status: "uploading"'), "new items must start in uploading state");
+  assert.ok(!ocr.includes('t("ocr.read")'), "manual Read button label must be gone");
+  assert.ok(!ocr.includes("onReadQueue"), "manual read-queue handler must be gone");
+});
+
 test("OCR cleanup invalidates the run and gates post-unmount saves (source regression)", () => {
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
-  // Cleanup aborts the run AND bumps the run id, so a stale onReadQueue
-  // finally can no longer setProcessing(false) after unmount. Source-order
+  // Cleanup aborts the run AND bumps the run id, so a stale run finally
+  // can no longer setProcessing(false) after unmount. Source-order
   // assertion only — not browser proof.
   assert.match(ocr, /runRef\.current\?\.\s*abort\(\)/);
   assert.match(ocr, /runIdRef\.current\s*\+=\s*1;/);
