@@ -25,8 +25,9 @@ export function careOnlySummary(reports: Report[]) {
   return { diabetes: glucose.length > 0 || hba1c.length > 0, hypertension: bp.length > 0 };
 }
 
-/** Care navigation and reports fully represented by a care history. Mixed lab
- * reports stay in All Reports so their non-care results remain accessible. */
+/** Care navigation plus report-list projection. Care readings are omitted from
+ * the reports view, while metadata-only rows keep the original report
+ * manageable and searchable there. */
 export function careReadingsSummary(reports: Report[]) {
   const glucose = collectGlucoseEntries(reports);
   const hba1c = collectHba1cEntries(reports);
@@ -43,15 +44,27 @@ export function careReadingsSummary(reports: Report[]) {
     include(entry.reportId, entry.diastolicIndex);
     if (entry.pulseIndex !== null) include(entry.reportId, entry.pulseIndex);
   }
-  const visibleReports = reports.flatMap(report => {
+  const visibleReports = reports.map(report => {
     const indices = covered.get(report.id);
-    if (!indices) return [report];
-    const results = report.results.filter((_, index) => !indices.has(index));
-    return results.length > 0 ? [{ ...report, results }] : [];
+    if (!indices) return report;
+    return { ...report, results: report.results.filter((_, index) => !indices.has(index)) };
   });
   return {
     diabetes: glucose.length > 0 || hba1c.length > 0,
     hypertension: bp.length > 0,
     visibleReports,
   };
+}
+
+/** Counts hidden care results so whole-report actions can disclose their scope. */
+export function hiddenCareResultCounts(report: Report) {
+  const glucose = new Set([...collectGlucoseEntries([report]), ...collectHba1cEntries([report])]
+    .map(entry => entry.resultIndex));
+  const bloodPressure = new Set<number>();
+  for (const entry of collectBpEntries([report])) {
+    bloodPressure.add(entry.systolicIndex);
+    bloodPressure.add(entry.diastolicIndex);
+    if (entry.pulseIndex !== null) bloodPressure.add(entry.pulseIndex);
+  }
+  return { glucose: glucose.size, bloodPressure: bloodPressure.size };
 }
