@@ -81,7 +81,7 @@ const EN: Record<string, string> = {
   "records.profile.saving": "Saving…",
 
   // ── Reports area / empty state ─────────────────────────────────
-  "records.empty.title": "Welcome! Start your health records",
+  "records.empty.title": "Start your health records",
   "records.empty.addFirst": "Add your first report",
   "records.empty.captureHint": "Add a lab report, a blood sugar or blood pressure reading. Take a photo, upload a file, or enter the details.",
   "records.empty.careTitle": "Your saved readings",
@@ -350,7 +350,7 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "records.profile.saving": "సేవ్ చేస్తోంది…",
 
   // ── Reports area ──
-  "records.empty.title": "స్వాగతం! మీ ఆరోగ్య రికార్డులను ప్రారంభించండి",
+  "records.empty.title": "మీ ఆరోగ్య రికార్డులను ప్రారంభించండి",
   "records.empty.addFirst": "మీ మొదటి రిపోర్ట్ జోడించండి",
   "records.empty.captureHint": "ల్యాబ్ రిపోర్ట్, రక్తంలో చక్కెర లేదా రక్తపోటు కొలతను జోడించండి. ఫోటో తీయండి, ఫైల్ అప్‌లోడ్ చేయండి లేదా వివరాలు నమోదు చేయండి.",
   "records.empty.careTitle": "మీరు సేవ్ చేసిన కొలతలు",
@@ -609,7 +609,7 @@ const DICTS: Partial<Record<AppLang, Record<string, string>>> = {
   "records.profile.saving": "ಉಳಿಸಲಾಗುತ್ತಿದೆ…",
 
   // ── Reports area ──
-  "records.empty.title": "ಸ್ವಾಗತ! ನಿಮ್ಮ ಆರೋಗ್ಯ ದಾಖಲೆಗಳನ್ನು ಪ್ರಾರಂಭಿಸಿ",
+  "records.empty.title": "ನಿಮ್ಮ ಆರೋಗ್ಯ ದಾಖಲೆಗಳನ್ನು ಪ್ರಾರಂಭಿಸಿ",
   "records.empty.addFirst": "ನಿಮ್ಮ ಮೊದಲ ವರದಿ ಸೇರಿಸಿ",
   "records.empty.captureHint": "ಲ್ಯಾಬ್ ವರದಿ, ರಕ್ತದಲ್ಲಿನ ಸಕ್ಕರೆ ಅಥವಾ ರಕ್ತದೊತ್ತಡದ ಅಳತೆಯನ್ನು ಸೇರಿಸಿ. ಫೋಟೋ ತೆಗೆಯಿರಿ, ಫೈಲ್ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ ಅಥವಾ ವಿವರಗಳನ್ನು ನಮೂದಿಸಿ.",
   "records.empty.careTitle": "ನೀವು ಉಳಿಸಿದ ಅಳತೆಗಳು",
