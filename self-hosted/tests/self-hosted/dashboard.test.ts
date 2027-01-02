@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Report, ResultInput } from "../../lib/api/client.ts";
-import { careOnlySummary } from "../../lib/data/dashboard.ts";
+import { careOnlySummary, careReadingsSummary } from "../../lib/data/dashboard.ts";
 
 function report(id: string, results: ResultInput[]): Report {
   return {
@@ -62,4 +62,16 @@ test("mixed lab reports and incomplete readings are not care-only", () => {
   ]);
   assert.equal(careOnlySummary([glucose, lab]), null);
   assert.equal(careOnlySummary([pressure, incomplete]), null);
+});
+
+test("care navigation remains available with lab reports and only hides fully represented readings", () => {
+  const lab = report("lab", [
+    ...glucose.results,
+    { testName: "Haemoglobin", value: "14", unit: "g/dL" },
+  ]);
+  const summary = careReadingsSummary([glucose, pressure, lab]);
+  assert.equal(summary.diabetes, true);
+  assert.equal(summary.hypertension, true);
+  assert.deepEqual(summary.visibleReports.map(item => item.id), ["lab"]);
+  assert.deepEqual(summary.visibleReports[0]?.results.map(item => item.testName), ["Haemoglobin"]);
 });

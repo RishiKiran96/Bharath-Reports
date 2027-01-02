@@ -21,7 +21,7 @@ import { shareReportCard, openReportBook } from "@/components/self-hosted/report
 import { dateIso, dateVariants } from "@/components/self-hosted/format";
 import { conditionSynonymsFor } from "@/lib/data/tests-catalog";
 import { resolveReportSave } from "@/components/self-hosted/report-save";
-import { careOnlySummary } from "@/lib/data/dashboard";
+import { careReadingsSummary } from "@/lib/data/dashboard";
 import { setLanguage, type AppLang } from "@/lib/preferences/language";
 import { useLanguage } from "@/lib/preferences/use-language";
 import { t } from "@/lib/i18n/strings";
@@ -506,9 +506,10 @@ export default function RecordsPage() {
   }
 
   // WAVE-10 memos: test-centric histories + latest-vs-previous briefing.
-  const testHistories = useMemo(() => buildTestHistories(reports), [reports]);
-  const briefing = useMemo(() => (INSIGHTS_PREMIUM ? changeBriefing(reports) : null), [reports]);
-  const savedReadings = useMemo(() => careOnlySummary(reports), [reports]);
+  const savedReadings = useMemo(() => careReadingsSummary(reports), [reports]);
+  const visibleReports = savedReadings.visibleReports;
+  const testHistories = useMemo(() => buildTestHistories(visibleReports), [visibleReports]);
+  const briefing = useMemo(() => (INSIGHTS_PREMIUM ? changeBriefing(visibleReports) : null), [visibleReports]);
   const firstReport = !personBusy && reports.length === 0;
 
   function openTestHistory(key: string, name: string) {
@@ -531,17 +532,17 @@ export default function RecordsPage() {
     setNotice(reportT(ok ? "cardNote" : "cardFail"));
   }
   function makeBook() {
-    if (activePerson && reports.length > 0) {
-      const ok = openReportBook(reports, activePerson.displayName);
+    if (activePerson && visibleReports.length > 0) {
+      const ok = openReportBook(visibleReports, activePerson.displayName);
       if (!ok) setNotice(reportT("cardFail"));
     }
   }
 
   const filteredReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return reports;
+    if (!q) return visibleReports;
     const synonyms = conditionSynonymsFor(q);
-    return reports.filter((r) => {
+    return visibleReports.filter((r) => {
       // Title / lab / notes
       if (r.title.toLowerCase().includes(q)) return true;
       if ((r.labName ?? "").toLowerCase().includes(q)) return true;
@@ -556,7 +557,7 @@ export default function RecordsPage() {
       }
       return false;
     });
-  }, [reports, searchQuery]);
+  }, [visibleReports, searchQuery]);
 
   if (loadState === "loading" || !languageReady) {
     return (
@@ -718,13 +719,6 @@ export default function RecordsPage() {
                 <OcrCard key={activePerson?.id} firstReport={firstReport} onTypeReport={()=>{if(reportBusy)return;setEditingReport(null);setShowReportForm(true);setReportSaved(false);setReportError("");}} extract={async(imageBase64,mimeType,signal)=>{try{return await client.ocrExtract({imageBase64,mimeType},signal);}catch(e){if(e instanceof ApiClientError&&e.status===401)sessionEnded();throw e;}}} onSave={saveOcrDraft}/>
                 {reportSaved&&<p className="field__hint" role="status">{t("records.reports.saved")}</p>}{notice&&<p className="field__hint" role="status">{notice}</p>}
                 {reportError&&!showReportForm&&!confirmDelete&&<p className="field__hint field__hint--error" role="alert">{reportError}</p>}
-                {!personBusy && savedReadings && (
-                  <section className="report-care-shortcuts" aria-labelledby="saved-readings-heading">
-                    <h2 id="saved-readings-heading" className="empty-state__title">{t("records.empty.careTitle")}</h2>
-                    {savedReadings.diabetes && <button className="button button--primary button--full" type="button" onClick={() => setTab("diabetes")}>{t("records.empty.bloodSugar")}</button>}
-                    {savedReadings.hypertension && <button className="button button--primary button--full" type="button" onClick={() => setTab("hypertension")}>{t("records.empty.bloodPressure")}</button>}
-                  </section>
-                )}
                 {briefing&&<ChangeBriefing briefing={briefing} onTestOpen={openTestHistory}/>}
                 {INSIGHTS_PREMIUM&&pinnedTests.length>0&&(
                   <div className="pinned-tests" role="group" aria-label={reportT("pinned")}>
@@ -738,7 +732,7 @@ export default function RecordsPage() {
                   </div>
                 )}
                 {reports.length>=100&&<p className="field__hint">{t("records.capHint")}</p>}
-                {personBusy?<p role="status">{t("records.loading")}</p>:reports.length>0&&<ReportsTable reports={filteredReports} searchQuery={searchQuery} onSearchChange={setSearchQuery} deletingId={deletingId} busy={reportBusy||transferBusy||!!deletingId} onTestOpen={INSIGHTS_PREMIUM?openTestHistory:undefined} onCard={INSIGHTS_PREMIUM?(r)=>void makeCard(r):undefined} onBook={INSIGHTS_PREMIUM?makeBook:undefined} revealReportId={revealReportId} anyAbnormal={reports.some((r) => r.results.some((res) => { if (!res.referenceRange) return false; const f = flagOf(parseValue(res.value), parseRange(res.referenceRange)); return f === "high" || f === "low"; }))} onRevealToggle={(id) => { if (revealReportId === id) setRevealReportId(null); }} onDelete={id=>{setReportError("");setConfirmDelete(reports.find(r=>r.id===id)??null);}} onEdit={id=>{const r=reports.find(r=>r.id===id);if(r)openEdit(r);}} onTransfer={id=>{setTransfer(reports.find(r=>r.id===id)??null);setTransferTarget("");setTransferError("");}}/>}
+                {personBusy?<p role="status">{t("records.loading")}</p>:reports.length>0&&<ReportsTable reports={filteredReports} afterSearch={!personBusy&&savedReadings&&(savedReadings.diabetes||savedReadings.hypertension)?<section className="report-care-shortcuts" aria-label={t("records.empty.careTitle")}>{savedReadings.diabetes&&<button className="button button--primary" type="button" onClick={()=>setTab("diabetes")}>{t("records.empty.bloodSugar")}</button>}{savedReadings.hypertension&&<button className="button button--primary" type="button" onClick={()=>setTab("hypertension")}>{t("records.empty.bloodPressure")}</button>}</section>:undefined} searchQuery={searchQuery} onSearchChange={setSearchQuery} deletingId={deletingId} busy={reportBusy||transferBusy||!!deletingId} onTestOpen={INSIGHTS_PREMIUM?openTestHistory:undefined} onCard={INSIGHTS_PREMIUM?(r)=>void makeCard(r):undefined} onBook={INSIGHTS_PREMIUM?makeBook:undefined} revealReportId={revealReportId} anyAbnormal={filteredReports.some((r) => r.results.some((res) => { if (!res.referenceRange) return false; const f = flagOf(parseValue(res.value), parseRange(res.referenceRange)); return f === "high" || f === "low"; }))} onRevealToggle={(id) => { if (revealReportId === id) setRevealReportId(null); }} onDelete={id=>{setReportError("");setConfirmDelete(reports.find(r=>r.id===id)??null);}} onEdit={id=>{const r=reports.find(r=>r.id===id);if(r)openEdit(r);}} onTransfer={id=>{setTransfer(reports.find(r=>r.id===id)??null);setTransferTarget("");setTransferError("");}}/>}
                 {showReportForm&&<Modal title={reportT(editingReport?"edit":"type")} onClose={closeReportForm} busy={reportBusy}>{reportError&&<p role="alert" className="field__hint--error">{reportError}</p>}<AddReportForm key={editingReport?.id??"new"} busy={reportBusy} onSubmit={submitReport} onCancel={closeReportForm} initial={editInitial}/></Modal>}
                 {testHistoryKey&&testHistories.has(testHistoryKey.key)&&<Modal title={testHistoryKey.name} onClose={()=>setTestHistoryKey(null)}><TestHistoryPanel history={testHistories.get(testHistoryKey.key)!} onOpenReport={openReportFromHistory} pinned={pinnedTests.includes(testHistoryKey.key)} onTogglePin={()=>togglePin(testHistoryKey.key)}/></Modal>}
               </section>
