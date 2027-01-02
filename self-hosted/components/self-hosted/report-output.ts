@@ -68,7 +68,10 @@ export function openReportBook(reports: Report[], personName: string) {
 }
 
 export async function shareReportCard(report: Report, personName: string): Promise<boolean> {
-  const rows = report.results.slice(0, 14);
+  // Report cards are report-level exports, so include every stored result.
+  // The API bounds report size; silently slicing here could drop results from
+  // a mixed report, including care readings hidden from the reports list.
+  const rows = report.results;
   const W = 720;
   const rowH = 64;
   const H = 240 + rows.length * rowH + 150;
