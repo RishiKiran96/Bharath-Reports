@@ -1,12 +1,19 @@
 "use client";
 
 // "Add by photo" card — compact right-side OCR client flow (F7).
-// - Multi-select photos/PDF; images are downscaled in-browser (canvas),
-//   PDFs are sent whole (base64) — SEQUENTIALLY to POST /api/v1/ocr/extract.
+// - Selecting a photo/PDF starts processing immediately (no manual Read
+//   tap): items move uploading → reading → done, shown per thumbnail and in
+//   the status note. Multi-select photos/PDF; images are downscaled
+//   in-browser (canvas), PDFs are sent whole (base64) — SEQUENTIALLY to
+//   POST /api/v1/ocr/extract.
 // - Files are processed in memory and never stored on our servers.
-// - Failed photos get a per-photo Retry that reuses the SAME file; cancelled
-//   runs never surface a retry (aborted work writes nothing). Rejected PDFs
-//   also offer a Retry.
+// - Failed photos get a per-photo Retry that reuses the SAME file. A
+//   user-stopped run writes no draft and returns its items to Waiting with
+//   Retry (the local file is still held in memory). Rejected PDFs also
+//   offer a Retry. Items stranded in Waiting by Stop or by a superseding
+//   run are NOT auto re-enqueued (that would silently re-upload files the
+//   user may no longer want); instead a batch "retry waiting" control
+//   appears once no run is in flight, re-processing all Waiting items.
 // - Each accepted page becomes an editable OcrDraft with per-result remove;
 //   drafts keep lab unit/range verbatim and are saved via the parent.
 // All visible copy renders through t().
@@ -35,7 +42,7 @@ export type OcrQueueItem = {
   id: string;
   name: string;
   kind: "image" | "pdf";
-  status: "queued" | "reading" | "done" | "rejected" | "error";
+  status: "idle" | "uploading" | "reading" | "done" | "rejected" | "error";
   previewUrl?: string;
   message?: string;
   /** Server error code for failed items (drives retry availability). */
@@ -73,6 +80,28 @@ type OcrCardProps = {
 
 function uid(): string {
   return globalThis.crypto?.randomUUID?.() ?? `ocr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * Race a signal-blind await (file slice/base64 reads, image decode, or an
+ * extract wrapper that ignores the signal) against the run's AbortSignal.
+ * Preparation steps never observe the signal themselves, so without this a
+ * Stop pressed mid-preparation only takes effect once the read happens to
+ * settle — the item sits on "Uploading…" with the file inputs still
+ * disabled and no Retry. Racing rejects promptly with AbortError; the
+ * underlying read finishes in the background and its late settlement is
+ * absorbed by the race (already settled, so no unhandled rejection).
+ */
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([promise, aborted]).finally(() => {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  });
 }
 
 function loadImage(file: File): Promise<HTMLImageElement> {
@@ -183,6 +212,9 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   // navigation) so late responses never write stale queue/draft state.
   const runRef = useRef<AbortController | null>(null);
   const runIdRef = useRef(0);
+  // Ids owned by the latest run. Superseding runs must not reset items the
+  // new run is actively processing (see runQueueSignal's cleanup pass).
+  const activeRunIdsRef = useRef<Set<string>>(new Set());
   // True between effect setup and cleanup. Gates saveDraft's post-await
   // success/catch/finally writes so none fire after unmount. StrictMode-safe:
   // the effect setup re-arms it after the mount-time cleanup+re-setup cycle.
@@ -204,7 +236,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
   // Object URLs are session-only; revoke them all, drop captured files and
   // cancel in-flight OCR when the card unmounts (logout, session reset,
   // navigation) so nothing lingers in memory and no stale draft is written
-  // late. The run id is bumped so a stale onReadQueue finally can never flip
+  // late. The run id is bumped so a stale run finally can never flip
   // processing after unmount either.
   useEffect(() => {
     mountedRef.current = true;
@@ -232,27 +264,55 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       filesRef.current.set(id, f);
       const previewUrl = isPdf ? undefined : URL.createObjectURL(f);
       if (previewUrl) previewUrls.current.add(previewUrl);
-      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "queued", previewUrl };
+      // Batch items behind the first are only queued: processItem patches
+      // the active item to "uploading" when its turn comes.
+      return { id, name: f.name, kind: isPdf ? "pdf" : "image", status: "idle", previewUrl };
     });
     setOcrQueue((prev) => [...prev, ...items]);
+    // Auto-start: selecting a photo/PDF begins processing right away.
+    void runQueueSignal(
+      items.map((it) => it.id),
+      items.map((it) => it.kind),
+    );
   }
 
-  async function processItem(id: string, signal: AbortSignal, runId: number) {
+  async function processItem(id: string, signal: AbortSignal, runId: number, kind?: OcrQueueItem["kind"]) {
     const file = filesRef.current.get(id);
-    const item = ocrQueue.find((it) => it.id === id);
+    const itemKind = kind ?? ocrQueue.find((it) => it.id === id)?.kind;
     if (!file) {
       if (!signal.aborted && runId === runIdRef.current) {
         patchItem(id, { status: "error", message: t("ocr.brokenImage") });
       }
       return;
     }
+    // Show "Uploading…" while the file is prepared (downscale / base64),
+    // then "Reading…" once it is actually sent for extraction below.
     if (!signal.aborted && runId === runIdRef.current) {
-      patchItem(id, { status: "reading", message: undefined, errorCode: undefined });
+      patchItem(id, { status: "uploading", message: undefined, errorCode: undefined });
     }
     try {
+      // Preparation awaits are raced with the signal (raceWithAbort) so an
+      // abort landing mid-preparation rejects promptly instead of waiting
+      // for a signal-blind read to settle; the re-checks after every await
+      // cover the race where the read settled just before the abort landed.
+      // Either way an abort must not fall through to extract() or to a
+      // terminal status. Throwing AbortError routes through the catch below,
+      // which returns the item to idle; the run finally does the same for
+      // items never reached.
+      const throwIfAborted = () => {
+        if (!signal.aborted && runId === runIdRef.current) return;
+        // Only a Stop of this very run (same run id, aborted signal) resets
+        // the item to idle/Waiting with Retry. A superseding run or an
+        // unmount bumped the run id: writing state then would clobber the
+        // new run (or a torn-down card), so stay silent.
+        if (signal.aborted && runId === runIdRef.current) {
+          patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+        }
+        throw new DOMException("Aborted", "AbortError");
+      };
       let base64: string;
       let mimeType: OcrMime;
-      if (item?.kind === "pdf") {
+      if (itemKind === "pdf") {
         if (file.size < PDF_MIN_BYTES) {
           if (!signal.aborted && runId === runIdRef.current) {
             patchItem(id, { status: "error", message: t("ocr.error.tooSmall"), errorCode: "too_small" });
@@ -265,17 +325,17 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           }
           return;
         }
-        if (!(await startsWithPdfMagic(file))) {
-          if (!signal.aborted && runId === runIdRef.current) {
-            patchItem(id, { status: "error", message: t("ocr.badFile") });
-          }
+        if (!(await raceWithAbort(startsWithPdfMagic(file), signal))) {
+          throwIfAborted();
+          patchItem(id, { status: "error", message: t("ocr.badFile") });
           return;
         }
-        base64 = await readRawBase64(file);
+        throwIfAborted();
+        base64 = await raceWithAbort(readRawBase64(file), signal);
         mimeType = "application/pdf";
       } else {
-        const img = await loadImage(file);
-        if (signal.aborted || runId !== runIdRef.current) return;
+        const img = await raceWithAbort(loadImage(file), signal);
+        throwIfAborted();
         const downscaled = downscaleToJpeg(img, 1600);
         base64 = downscaled.base64;
         mimeType = downscaled.mimeType;
@@ -286,10 +346,19 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
           return;
         }
       }
-      if (signal.aborted || runId !== runIdRef.current) return;
-      const res = await extract(base64, mimeType, signal);
+      throwIfAborted();
+      patchItem(id, { status: "reading", message: undefined, errorCode: undefined });
+      const res = await raceWithAbort(extract(base64, mimeType, signal), signal);
       // Late response after cancel/unmount/reset: never write stale state.
-      if (signal.aborted || runId !== runIdRef.current) return;
+      // A same-run Stop returns the item to Waiting here too (the extract
+      // settled just before the abort landed), instead of leaving it in
+      // "reading" for the run finally to rescue.
+      if (signal.aborted || runId !== runIdRef.current) {
+        if (signal.aborted && runId === runIdRef.current) {
+          patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+        }
+        return;
+      }
       if (res.rejected || !res.report) {
         patchItem(id, { status: "rejected", message: t("ocr.rejected") });
       } else {
@@ -299,13 +368,21 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       }
     } catch (e) {
       // Cancellation is not a failure: stay silent and write nothing stale.
-      // A user-stopped run returns the in-flight item to queued so it can be
-      // read again instead of being stranded in "reading".
+      // A user-stopped run returns the in-flight item to idle so it can be
+      // retried instead of being stranded in "uploading"/"reading".
       if (e instanceof DOMException && e.name === "AbortError") {
-        if (runId === runIdRef.current) patchItem(id, { status: "queued", message: undefined, errorCode: undefined });
+        if (runId === runIdRef.current) patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
         return;
       }
-      if (signal.aborted || runId !== runIdRef.current) return;
+      if (signal.aborted || runId !== runIdRef.current) {
+        // Aborted mid-preparation/reading with a non-AbortError (a read or
+        // decode failure landing after Stop): same-run Stop still returns
+        // the item to Waiting with Retry rather than stranding it.
+        if (signal.aborted && runId === runIdRef.current) {
+          patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+        }
+        return;
+      }
       patchItem(id, {
         status: "error",
         message: friendlyOcrError(e),
@@ -314,39 +391,89 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     }
   }
 
-  async function onReadQueue() {
-    await runQueueSignal(
-      ocrQueue
-        .filter((it) => it.status === "queued" || (it.status === "error" && it.errorCode !== "ocr_unavailable" && it.errorCode !== "too_small"))
-        .map((it) => it.id),
-    );
-  }
-
   /** Shared run wrapper: cancels any previous run, tracks the run id. */
-  async function runQueueSignal(ids: string[]) {
+  async function runQueueSignal(ids: string[], kinds?: OcrQueueItem["kind"][]) {
     if (ids.length === 0) return;
+    // Claim ownership (and supersede the previous run id) BEFORE aborting:
+    // the old run's catch/finally writes check the run id, and its cleanup
+    // pass checks ownership, so neither may reset items this run owns — and
+    // the old run must never observe this run's items as stray leftovers.
+    const ownedIds = new Set(ids);
+    activeRunIdsRef.current = ownedIds;
+    const previousRunId = runIdRef.current;
+    const runId = ++runIdRef.current;
     // Cancel any previous run before starting a new one (reset semantics).
     runRef.current?.abort();
     const ac = new AbortController();
     runRef.current = ac;
-    const runId = ++runIdRef.current;
+    // A previous run that was in flight when superseded leaves its active
+    // items uploading/reading: its run-id-gated finally will not reset
+    // them. Return only items the new run does not own to idle (Waiting
+    // with Retry); items this run owns keep their status — processItem
+    // patches them to uploading when their turn comes.
+    if (previousRunId !== 0) {
+      setOcrQueue((prev) =>
+        prev.map((it) =>
+          !ownedIds.has(it.id) && (it.status === "uploading" || it.status === "reading")
+            ? { ...it, status: "idle" as const, message: undefined, errorCode: undefined }
+            : it,
+        ),
+      );
+    }
     setProcessing(true);
     try {
-      for (const id of ids) {
+      for (let i = 0; i < ids.length; i += 1) {
         if (ac.signal.aborted) break;
-        await processItem(id, ac.signal, runId);
+        await processItem(ids[i], ac.signal, runId, kinds?.[i]);
       }
     } finally {
-      // Only the latest run may clear the busy flag — a stale run must not
-      // flip UI state after a newer run took over.
-      if (runId === runIdRef.current) setProcessing(false);
+      // Items left mid-flight by Stop — or never reached in this batch —
+      // return to idle (Retry is offered) instead of spinning forever.
+      // Snapshot live ownership synchronously here: state updaters may run
+      // eagerly or be deferred until render, possibly after ownership has
+      // changed, so reading the ref inside the updater could either skip
+      // this run's own stranded items (still claimed at eager time) or
+      // flip items a newer run has since claimed. The snapshot is taken
+      // before releasing our own claim, and a stale run keeps whatever a
+      // superseding run owned at unwind time — it can never flip the live
+      // item back to Waiting.
+      const isLatestRun = runId === runIdRef.current;
+      const ownedByNewerRun = isLatestRun ? new Set<string>() : new Set(activeRunIdsRef.current);
+      // Only the latest run may clear the busy flag and release ownership
+      // — a stale run must not flip UI state after a newer run took over.
+      if (isLatestRun) {
+        activeRunIdsRef.current = new Set();
+        setProcessing(false);
+      }
+      setOcrQueue((prev) =>
+        prev.map((it) =>
+          ids.includes(it.id) && !ownedByNewerRun.has(it.id) && (it.status === "uploading" || it.status === "reading")
+            ? { ...it, status: "idle" as const, message: undefined, errorCode: undefined }
+            : it,
+        ),
+      );
     }
   }
 
-  /** Per-photo retry: reuses the SAME file (never re-picking or re-upload). */
+  /** Per-photo retry: reuses the SAME file (never re-picking or re-upload).
+   *  Reset to idle here and let processItem own the uploading transition:
+   *  an optimistic uploading patch could strand a spinner if this run is
+   *  immediately superseded before processItem's turn. */
   function retryItem(id: string) {
-    patchItem(id, { status: "queued", message: undefined });
-    void runQueueSignal([id]);
+    patchItem(id, { status: "idle", message: undefined, errorCode: undefined });
+    const kind = ocrQueue.find((it) => it.id === id)?.kind;
+    void runQueueSignal([id], kind ? [kind] : undefined);
+  }
+
+  /** Batch recovery for items stranded in Waiting (Stop / superseded run):
+   *  re-enqueues every Waiting item, reusing the same in-memory files. */
+  function retryWaitingItems() {
+    const waiting = ocrQueue.filter((it) => it.status === "idle");
+    if (waiting.length === 0) return;
+    void runQueueSignal(
+      waiting.map((it) => it.id),
+      waiting.map((it) => it.kind),
+    );
   }
 
   function addDraft(report: OcrReport) {
@@ -503,12 +630,29 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
     );
   }
 
-  const canRead = ocrQueue.some((it) => it.status === "queued" || it.status === "error");
   const pendingDraft = pendingNonStandardId ? ocrDrafts.find((d) => d.id === pendingNonStandardId) : undefined;
   const pendingParts = pendingDraft ? partitionResults(pendingDraft.results) : undefined;
+  // Batch-level status announced once via the persistent live region
+  // below (and shown visibly in the status note).
+  const processingStatusText = processing
+    ? ocrQueue.some((it) => it.status === "reading")
+      ? t("ocr.reading")
+      : ocrQueue.some((it) => it.status === "uploading")
+        ? t("ocr.uploading")
+        : ""
+    : "";
 
   return (
     <section className={`ocr-card report-intake${firstReport ? " report-intake--first" : ""}`} aria-label={reportT("add")}>
+      {/* Persistent live region (intentional): mounted from the first
+          render (empty when idle) so the first uploading transition is
+          announced — a region created together with its text is not
+          reliably announced by screen readers. Uploading/reading
+          transitions are announced once here, not per thumbnail, so a
+          batch does not fire one announcement per file. Per-item final
+          status (Waiting/Ready/Failed) remains visible text on each
+          thumbnail for screen-reader navigation. */}
+      <span className="visually-hidden" role="status">{processingStatusText}</span>
       <div className="report-add-wrap" ref={reportMenuRef} onKeyDown={event => {
         if (event.key === "Escape" && menuOpen) {
           event.preventDefault();
@@ -535,23 +679,24 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
       </div>}
       </div>
       {(ocrQueue.length>0||ocrDrafts.length>0||draftError)&&<div className="report-intake__body">
-      <div className="ocr-actions">
-        <button
-          className="button button--primary"
-          type="button"
-          onClick={() => void onReadQueue()}
-          disabled={processing || !canRead}
-        >
-          {processing ? t("ocr.reading") : t("ocr.read")}
-        </button>
-        {processing && (
+      {processing && (
+        <div className="ocr-actions">
           <button className="button" type="button" onClick={() => runRef.current?.abort()}>
             {t("ocr.stop")}
           </button>
-        )}
-      </div>
+        </div>
+      )}
+      {!processing && ocrQueue.some((it) => it.status === "idle") && (
+        <div className="ocr-actions">
+          <button className="button" type="button" onClick={retryWaitingItems}>
+            {t("ocr.retryWaiting", { count: ocrQueue.filter((it) => it.status === "idle").length })}
+          </button>
+        </div>
+      )}
 
-      <p className="ocr-note" role={processing?"status":undefined}>{processing&&<strong>{reportT("processing")} </strong>}{reportT("privacy")}</p>
+      {/* Visible counterpart of the persistent live region above;
+          aria-hidden so the status is not announced twice. */}
+      <p className="ocr-note">{processing&&processingStatusText&&<strong aria-hidden="true">{processingStatusText} </strong>}{reportT("privacy")}</p>
       <details className="ocr-privacy-details"><summary>{t("ocr.title")}</summary><p className="ocr-note">{t("ocr.reassure")}</p></details>
 
       {ocrQueue.length > 0 && (
@@ -561,7 +706,7 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
               !processing &&
               item.errorCode !== "ocr_unavailable" &&
               item.errorCode !== "too_small" &&
-              (item.status === "error" || (item.status === "rejected" && item.kind === "pdf"));
+              (item.status === "error" || item.status === "idle" || (item.status === "rejected" && item.kind === "pdf"));
             return (
               <li key={item.id} className="ocr-thumb">
                 <span className="ocr-thumb__imgwrap">
@@ -579,8 +724,8 @@ export function OcrCard({ extract, onSave, onTypeReport, firstReport = false }: 
                   </button>
                 </span>
                 <span className="ocr-thumb__name" title={item.name}>{item.name}</span>
-                <span className={`ocr-status ocr-status--${item.status}`} role="status">
-                  {item.status === "reading" && <span className="spinner" aria-hidden="true" />}
+                <span className={`ocr-status ocr-status--${item.status}`}>
+                  {(item.status === "uploading" || item.status === "reading") && <span className="spinner" aria-hidden="true" />}
                   {item.status === "done" && <span aria-hidden="true">✓ </span>}
                   {(item.status === "error" || item.status === "rejected") && <span aria-hidden="true">✕ </span>}
                   {t(`ocr.status.${item.status}`)}

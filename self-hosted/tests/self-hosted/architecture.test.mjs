@@ -238,10 +238,91 @@ test("OCR passes AbortSignal through and cancels on unmount (no stale writes)", 
   assert.ok(ocr.includes("signal.aborted"), "OcrCard must guard state writes with signal.aborted");
 });
 
+test("OCR auto-starts on file selection with uploading status and no manual Read action", () => {
+  const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
+  // Selecting files kicks off processing immediately (onOcrFiles -> run).
+  assert.match(ocr, /function onOcrFiles\(files: File\[\]\) \{[\s\S]*?void runQueueSignal\(/);
+  // New items start idle (Waiting); the active item is patched to
+  // uploading by processItem when its turn comes, so a batch does not
+  // claim every file is uploading at once.
+  assert.ok(ocr.includes('status: "idle", previewUrl'), "new items must start in idle/Waiting state");
+  assert.ok(ocr.includes('patchItem(id, { status: "uploading"'), "active item must be patched to uploading during preparation");
+  assert.ok(!ocr.includes('t("ocr.read")'), "manual Read button label must be gone");
+  assert.ok(!ocr.includes("onReadQueue"), "manual read-queue handler must be gone");
+  // Every status value must have an i18n label in EN/TE/KN, else the
+  // thumbnail would render the raw key (t falls back key -> EN -> key).
+  const strings = readFileSync(join("lib", "i18n", "strings.ts"), "utf8");
+  for (const status of ["uploading", "reading", "done", "rejected", "error", "idle"]) {
+    const key = `"ocr.status.${status}"`;
+    assert.strictEqual(strings.split(key).length - 1, 3, `${key} must exist in EN/TE/KN`);
+  }
+  assert.ok(!strings.includes('"ocr.status.queued"'), "retired queued status must stay gone");
+  // Status changes are announced once, via a persistent visually-hidden
+  // live region mounted at section level from the first render (empty
+  // when idle), so the first uploading transition is announced instead
+  // of inserted with its text; the visible copy is aria-hidden so it is
+  // not announced twice, and the note paragraph itself (which also
+  // carries the privacy text) is not a live region. Thumbnails are not
+  // live regions.
+  assert.match(ocr, /<span className="visually-hidden" role="status">/);
+  assert.match(ocr, /<strong aria-hidden="true">/);
+  assert.ok(!ocr.includes('<p className="ocr-note" role="status">'), "privacy note must not be a live region");
+  assert.ok(!ocr.includes('role={item.status === "uploading"'), "thumbnails must not be live regions");
+  // A new run that supersedes an in-flight one returns the aborted run's
+  // unowned uploading/reading items to idle (their stale finally is
+  // run-id-gated and can never do it) instead of stranding them spinning;
+  // the live run's own cleanup must likewise never reset items a newer
+  // run has claimed (ownership is claimed before the old run is aborted).
+  assert.match(ocr, /!ownedIds\.has\(it\.id\) && \(it\.status === "uploading" \|\| it\.status === "reading"\)/);
+  assert.match(ocr, /activeRunIdsRef\.current = ownedIds;[\s\S]*?runRef\.current\?\.\s*abort\(\)/);
+  assert.match(ocr, /ids\.includes\(it\.id\) && !ownedByNewerRun\.has\(it\.id\)/);
+  // Uploading covers the whole preparation (magic check + base64), and an
+  // abort mid-preparation cannot slip into extract() or a terminal status.
+  // Signal-blind preparation awaits (and extract) are raced with the run
+  // signal so Stop takes effect promptly instead of only once the read
+  // settles; state updaters must not read the ownership ref lazily.
+  assert.match(ocr, /throwIfAborted\(\);[\s\S]*?base64 = await raceWithAbort\(readRawBase64/);
+  assert.match(ocr, /raceWithAbort\(startsWithPdfMagic\(file\), signal\)/);
+  assert.match(ocr, /raceWithAbort\(loadImage\(file\), signal\)/);
+  assert.match(ocr, /raceWithAbort\(extract\(base64, mimeType, signal\), signal\)/);
+  assert.match(ocr, /const ownedByNewerRun = isLatestRun \? new Set<string>\(\) : new Set\(activeRunIdsRef\.current\)/);
+  // retryItem must not optimistically claim uploading (processItem owns
+  // that transition); Waiting items get a batch-level recovery control
+  // once no run is in flight instead of being silently re-enqueued.
+  assert.match(ocr, /function retryItem\(id: string\) \{[\s\S]*?patchItem\(id, \{ status: "idle"/);
+  assert.ok(!/function retryItem\(id: string\) \{[\s\S]*?status: "uploading"/.test(ocr), "retryItem must not optimistically set uploading");
+  assert.match(ocr, /t\("ocr\.retryWaiting"/);
+  assert.match(ocr, /function retryWaitingItems\(\)/);
+});
+
+test("every ocr.* key used via t() exists in all dictionaries (no retired keys left)", () => {
+  const strings = readFileSync(join("lib", "i18n", "strings.ts"), "utf8");
+  const used = new Set();
+  for (const { file, text } of readAll()) {
+    if (file === join("lib", "i18n", "strings.ts")) continue;
+    for (const m of text.matchAll(/t\(\s*["'](ocr\.[^"']+)["']/g)) used.add(m[1]);
+    // Dynamic per-item status: t(`ocr.status.${item.status}`)
+    if (text.includes("ocr.status.${")) {
+      for (const s of ["uploading", "reading", "done", "rejected", "error", "idle"]) used.add(`ocr.status.${s}`);
+    }
+  }
+  assert.ok(used.size > 0, "scan must find ocr.* t() usages");
+  assert.ok(!used.has("ocr.read"), "retired ocr.read must have no remaining consumers");
+  assert.ok(!used.has("ocr.status.queued"), "retired ocr.status.queued must have no remaining consumers");
+  for (const key of used) {
+    const quoted = `"${key}"`;
+    assert.strictEqual(
+      strings.split(quoted).length - 1,
+      3,
+      `${quoted} must exist in EN/TE/KN dictionaries`,
+    );
+  }
+});
+
 test("OCR cleanup invalidates the run and gates post-unmount saves (source regression)", () => {
   const ocr = readFileSync(join("components", "self-hosted", "OcrCard.tsx"), "utf8");
-  // Cleanup aborts the run AND bumps the run id, so a stale onReadQueue
-  // finally can no longer setProcessing(false) after unmount. Source-order
+  // Cleanup aborts the run AND bumps the run id, so a stale run finally
+  // can no longer setProcessing(false) after unmount. Source-order
   // assertion only — not browser proof.
   assert.match(ocr, /runRef\.current\?\.\s*abort\(\)/);
   assert.match(ocr, /runIdRef\.current\s*\+=\s*1;/);
