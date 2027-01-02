@@ -5,8 +5,8 @@
 // (reference ranges come from the report, never guessed). Flags describe
 // position relative to the PRINTED range only — never a diagnosis.
 
-import { TEST_CATALOG, type CatalogTest } from "@/lib/data/tests-catalog";
-import type { Report } from "@/lib/api/client";
+import { TEST_CATALOG, type CatalogTest } from "../../lib/data/tests-catalog.ts";
+import type { Report } from "../../lib/api/client.ts";
 
 export type RangeFlag = "high" | "low" | "normal";
 
@@ -162,7 +162,11 @@ const RANK: Record<RangeFlag, number> = { low: 0, normal: 1, high: 2 };
 
 /** Latest vs previous comparable values per test. Arithmetic, no advice. */
 export function changeBriefing(reports: Report[]): Briefing | null {
-  const ordered = [...reports].sort(
+  // Care readings are removed from the reports view but their metadata rows
+  // remain in the projection with an empty results array. They must not become
+  // the "latest report" for this lab-only briefing.
+  const visibleReports = reports.filter((report) => report.results.length > 0);
+  const ordered = [...visibleReports].sort(
     (a, b) =>
       b.reportDate.localeCompare(a.reportDate) ||
       (b.measurementTime ?? "").localeCompare(a.measurementTime ?? "") ||
@@ -170,7 +174,7 @@ export function changeBriefing(reports: Report[]): Briefing | null {
   );
   if (ordered.length < 2) return null;
   const latest = ordered[0];
-  const histories = buildTestHistories(reports);
+  const histories = buildTestHistories(visibleReports);
   const items: ChangeItem[] = [];
   const seenKeys = new Set<string>();
   // Latest report's results, compared with the most recent PRIOR value of the
