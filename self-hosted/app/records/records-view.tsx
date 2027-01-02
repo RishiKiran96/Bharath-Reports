@@ -712,7 +712,7 @@ export default function RecordsPage() {
             <div role="tabpanel" id="panel-all" aria-labelledby="tab-all" hidden={tab!=="all"}>
               <section className={`app-card app-card--wide report-home${firstReport ? " report-home--empty" : ""}`} aria-labelledby="reports-heading">
                 <div className="report-home__heading">
-                  <h1 id="reports-heading" className="app-card__title">{t(firstReport ? "records.empty.title" : "records.reports.title")}</h1>
+                  <h1 id="reports-heading" className={`app-card__title${firstReport ? " empty-state__title" : ""}`}>{t(firstReport ? "records.empty.title" : "records.reports.title")}</h1>
                   <p className="app-card__sub">{firstReport ? t("records.empty.captureHint") : reportT("subtitle")}</p>
                 </div>
                 <OcrCard key={activePerson?.id} firstReport={firstReport} onTypeReport={()=>{if(reportBusy)return;setEditingReport(null);setShowReportForm(true);setReportSaved(false);setReportError("");}} extract={async(imageBase64,mimeType,signal)=>{try{return await client.ocrExtract({imageBase64,mimeType},signal);}catch(e){if(e instanceof ApiClientError&&e.status===401)sessionEnded();throw e;}}} onSave={saveOcrDraft}/>

@@ -16,7 +16,10 @@ button.app-greet__welcome:focus-visible { outline: 2px solid var(--color-focus);
 .report-home__heading .app-card__sub { margin: 2px 0 0; font-family: var(--font-body); font-size: 13px; }
 .report-home .report-intake { min-width: 0; margin-top: -62px; pointer-events: none; padding: 0; }
 .report-home--empty .report-intake { margin-top: 0; }
-.report-home--empty .report-home__heading .app-card__title { font-size: clamp(1.5rem, 3.2vw, 2.25rem); }
+.report-home--empty .report-home__heading { text-align: center; padding-top: var(--space-xl); }
+.report-home--empty .report-home__heading .app-card__title { font-family: var(--font-display); font-weight: 700; font-size: clamp(1.5rem, 3.2vw, 2.25rem); line-height: var(--lh-snug); letter-spacing: var(--tracking-display); max-width: 26ch; margin-inline: auto; overflow-wrap: anywhere; }
+.report-home--empty .report-home__heading .app-card__sub { max-width: 52ch; margin-inline: auto; }
+.report-home--empty .report-add-wrap { justify-content: center; }
 .report-care-shortcuts { display: grid; gap: 8px; }
 .report-home .reports { margin-top: 0; }
 .report-home .reports-search { max-width: none; }
